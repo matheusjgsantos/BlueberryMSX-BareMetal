@@ -58,6 +58,33 @@ plus any `FATAL` lines. A boot that stops before `video_ready` is a boot
 failure, not a pass; serial evidence and HDMI evidence are always kept
 separate.
 
+## SD-card deployment over SLAVE (rpiboot)
+
+The SLAVE connector is the CM USB device port. With the nRPIBOOT jumper
+fitted and the board powered, it enumerates as `0a5c:2764 BCM2710 Boot`;
+`sudo rpiboot` on the lab host then exposes the target SD card as a USB
+mass-storage disk (`/dev/sdX`, **never** the host's own `mmcblk0`).
+
+```bash
+ssh lab-host sudo rpiboot          # board must be in boot mode
+tools/hwlab/hwlab card-inspect     # read-only: partitions, files, config.txt
+tools/hwlab/hwlab deploy --image src/app/msx.img
+# then remove the boot jumper / normal-reset the board and capture:
+tools/hwlab/hwlab serial --until 'boot: releasing emulation core' --seconds 90
+tools/hwlab/hwlab shot
+```
+
+`card-deploy` only touches USB-transport disks, refuses an already-mounted
+boot partition, writes plain file names into the boot partition, verifies
+SHA-256 after copy, and syncs before unmount. It never writes the data
+partition and never publishes releases.
+
+Host gotcha (2026-12-07): the Pi3 `dwc_otg` controller can wedge during
+rpiboot ("FSM NP transfer" timeouts). `dwc_otg.speed=1` was tried and made
+bootcode transfer fail consistently; HS mode transferred bootcode fine.
+Keep the host at default speed; on a wedge, reboot the host and power-cycle
+the board rather than retrying in a loop.
+
 ## Flashing (Circle serial bootloader)
 
 `flash` implements the legacy Circle protocol (`circle/tools/flasher.py`):

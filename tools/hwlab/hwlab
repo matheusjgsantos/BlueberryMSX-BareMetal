@@ -12,6 +12,9 @@
 #   shot [opts]                   one HDMI frame
 #   record [opts]                 short HDMI recording
 #   flash --image IMG --port DEV  Circle serial-bootloader transfer (explicit)
+#   card-inspect                  read-only look at the rpiboot-exposed SD card
+#   deploy --image IMG            write image to exposed card as msx.img +
+#                                 msx-pi3.img (or --file SRC:DST pairs)
 #   reset-capture [opts]          capture BOTH serial ports around a manual
 #                                 board reset (identifies UART vs SLAVE roles)
 #
@@ -125,6 +128,38 @@ shot|record)
     scp "${SSH_OPTS[@]}" "$HOST:hwlab/runs/${base}.${ext}" "$run_dir/" >/dev/null 2>&1 || true
     show_summary "$run_dir"
     echo "evidence: $run_dir"
+    ;;
+card-inspect)
+    push
+    run_dir="$RUNS/$(ts)-card-inspect"; mkdir -p "$run_dir"
+    rssh "python3 hwlab/hwlab_agent.py card-inspect" > "$run_dir/card-inspect.json"
+    python3 -m json.tool "$run_dir/card-inspect.json"
+    echo "saved: $run_dir/card-inspect.json"
+    ;;
+deploy)
+    pairs=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        --file) pairs+=("$2"); shift 2 ;;
+        --image) pairs+=("$2:msx.img" "$2:msx-pi3.img"); shift 2 ;;
+        *) echo "unknown option: $1" >&2; exit 1 ;;
+        esac
+    done
+    [ ${#pairs[@]} -gt 0 ] || {
+        echo "usage: hwlab deploy --image FILE | --file SRC:DST ..." >&2
+        echo "Requires the board in rpiboot mass-storage mode." >&2
+        exit 1; }
+    push
+    rssh "mkdir -p hwlab/staging"
+    args=()
+    for spec in "${pairs[@]}"; do
+        src="${spec%%:*}"; dst="${spec#*:}"
+        [ "$dst" = "$spec" ] && dst="$(basename "$src")"
+        [ -f "$src" ] || { echo "source not found: $src" >&2; exit 1; }
+        scp "${SSH_OPTS[@]}" "$src" "$HOST:hwlab/staging/$dst" >/dev/null
+        args+=(--pair "hwlab/staging/$dst:$dst")
+    done
+    rssh "python3 hwlab/hwlab_agent.py card-deploy ${args[*]}"
     ;;
 flash)
     image=""; port=""; baud=115200

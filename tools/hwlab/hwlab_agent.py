@@ -23,6 +23,7 @@ Requires: python3, python3-serial (pyserial), ffmpeg, v4l2-ctl (discover).
 
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -245,11 +246,115 @@ def cmd_flash(args):
               duration_s=round(time.monotonic() - start, 3)))
 
 
+def _usb_disks():
+    """Block devices behind USB (the rpiboot-exposed target SD card).
+    NEVER returns the host's own mmcblk0: only sd* with a USB sysfs path."""
+    disks = []
+    for name in sorted(os.listdir("/sys/block")):
+        if not name.startswith("sd"):
+            continue
+        try:
+            link = os.readlink("/sys/block/" + name)
+        except OSError:
+            continue
+        if "/usb" in link:
+            disks.append(name)
+    return disks
+
+
+def _sudo(*cmd):
+    return subprocess.run(["sudo", "-n"] + list(cmd),
+                          capture_output=True, text=True, timeout=60)
+
+
+def cmd_card_inspect(_args):
+    disks = _usb_disks()
+    if len(disks) != 1:
+        die("expected exactly one USB mass-storage disk (rpiboot), found %r"
+            % disks)
+    disk = disks[0]
+    parts = [p for p in sorted(os.listdir("/sys/block/" + disk))
+             if p.startswith(disk)]
+    mnt = "/tmp/hwlab-card-inspect"
+    os.makedirs(mnt, exist_ok=True)
+    m = _sudo("mount", "-o", "ro", "/dev/%s1" % disk, mnt)
+    if m.returncode != 0:
+        die("cannot mount boot partition read-only: %s" % m.stderr.strip())
+    files = []
+    config = None
+    try:
+        for root, dirs, names in os.walk(mnt):
+            dirs[:] = [d for d in dirs if d not in ("BIOS", "MSX", "capture")]
+            for n in sorted(names):
+                rel = os.path.relpath(os.path.join(root, n), mnt)
+                files.append(rel)
+        cfg = os.path.join(mnt, "config.txt")
+        if os.path.isfile(cfg):
+            with open(cfg) as f:
+                config = f.read()
+    finally:
+        _sudo("umount", mnt)
+        os.rmdir(mnt)
+    emit(dict(ok=True, disk=disk, partitions=parts, boot_files=files,
+              config_txt=config))
+
+
+def cmd_card_deploy(args):
+    disks = _usb_disks()
+    if len(disks) != 1:
+        die("expected exactly one USB mass-storage disk (rpiboot), found %r"
+            % disks)
+    disk = disks[0]
+    boot = "/dev/%s1" % disk
+    with open("/proc/mounts") as f:
+        for line in f:
+            if line.split()[0] == boot:
+                die("boot partition already mounted: %s" % line.strip())
+    pairs = []
+    for spec in args.pair:
+        src, _, dst = spec.partition(":")
+        if not dst:
+            dst = os.path.basename(src)
+        if not os.path.isfile(src):
+            die("source file not found: %s" % src)
+        if "/" in dst or dst in (".", ".."):
+            die("destination must be a plain file name: %s" % dst)
+        pairs.append((src, dst))
+    mnt = "/tmp/hwlab-card-deploy"
+    os.makedirs(mnt, exist_ok=True)
+    m = _sudo("mount", boot, mnt)
+    if m.returncode != 0:
+        die("cannot mount boot partition: %s" % m.stderr.strip())
+    results = []
+    try:
+        for src, dst in pairs:
+            target = os.path.join(mnt, dst)
+            shutil.copyfile(src, target)
+            h_src = hashlib.sha256(open(src, "rb").read()).hexdigest()
+            h_dst = hashlib.sha256(open(target, "rb").read()).hexdigest()
+            if h_src != h_dst:
+                die("verify failed for %s" % dst)
+            results.append(dict(dst=dst, bytes=os.path.getsize(target),
+                                sha256=h_dst))
+        s = _sudo("sync")
+        if s.returncode != 0:
+            die("sync failed: %s" % s.stderr.strip())
+    finally:
+        _sudo("umount", mnt)
+        os.rmdir(mnt)
+    emit(dict(ok=True, disk=disk, written=results))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("discover")
+    sub.add_parser("card-inspect")
+
+    p = sub.add_parser("card-deploy")
+    p.add_argument("--pair", action="append", required=True,
+                   metavar="SRC:DST", help="host file : card boot-partition name")
 
     p = sub.add_parser("serial")
     p.add_argument("--port", required=True)
@@ -278,7 +383,8 @@ def main():
 
     args = ap.parse_args()
     {"discover": cmd_discover, "serial": cmd_serial, "shot": cmd_shot,
-     "record": cmd_record, "flash": cmd_flash}[args.cmd](args)
+     "record": cmd_record, "flash": cmd_flash,
+     "card-inspect": cmd_card_inspect, "card-deploy": cmd_card_deploy}[args.cmd](args)
 
 
 if __name__ == "__main__":
