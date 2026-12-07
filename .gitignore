@@ -24,3 +24,5 @@
 !/host-test/circle_fat/stub/
 !/host-test/circle_fat/stub/circle/
 !/host-test/circle_fat/stub/circle/*.h
+__pycache__/
+*.pyc

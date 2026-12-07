@@ -1,0 +1,16 @@
+{
+  "baud": 115200,
+  "bytes": 0,
+  "duration_s": 5.02,
+  "exit": "timeout",
+  "fatals": [],
+  "lines": 0,
+  "log": "hwlab/runs/20261207T113851Z-idle-uart-check.log",
+  "milestones": {},
+  "ok": true,
+  "port": "/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0",
+  "raw": "hwlab/runs/20261207T113851Z-idle-uart-check.bin",
+  "seconds_requested": 5.0,
+  "until": null,
+  "until_matched": false
+}

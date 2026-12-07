@@ -1,0 +1,5 @@
+{
+  "device": "/dev/video0",
+  "error": "ffmpeg failed (device busy?): [in#0 @ 0x5593b4d510] Error opening input: Device or resource busy\nError opening input file /dev/video0.\nError opening input files: Device or resource busy",
+  "ok": false
+}
