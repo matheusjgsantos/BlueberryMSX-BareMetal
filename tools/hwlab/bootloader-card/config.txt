@@ -1,0 +1,6 @@
+arm_64bit=0
+initial_turbo=0
+kernel=kernel7.img
+enable_uart=1
+hdmi_force_hotplug=1
+disable_splash=1

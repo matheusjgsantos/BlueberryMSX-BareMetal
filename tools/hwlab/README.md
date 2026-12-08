@@ -3,24 +3,26 @@
 Autonomous build → deploy → observe → collect loop for the BlueberryMSX
 bare-metal emulator running on the Waveshare Compute Module PoE board.
 
-## Lab topology (verified 2026-12-07)
+## Lab topology (verified 2026-12-08)
 
 | Item | Value |
 |---|---|
-| Lab host | `matheusjgsantos@raspberrypi3b.local` (Raspberry Pi, Debian ARM64) |
+| Lab host | `matheusjgsantos@asus-c433t.local` (Intel x86_64, CachyOS, kernel 7.3) |
 | Target board | Waveshare CM PoE board, **Compute Module 3+ 1GB** (revision `a02100`) |
 | Debug UART | CP2102 → `/dev/ttyUSB0`, by-id `usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0`, 115200 baud |
-| Aux serial (SLAVE candidate) | CH340 → `/dev/ttyUSB1`, by-id `usb-1a86_USB_Serial-if00-port0` |
-| HDMI capture | MacroSilicon HD31 → `/dev/video0` (capture), `/dev/video1` (metadata); MJPG up to 1920x1080@60 |
-| Host tools | `screen`, `ffmpeg`, `v4l2-ctl`, python3 + pyserial 3.5; **no node** (flashy unavailable) |
+| HDMI capture | MacroSilicon HD31 → by-id `usb-MACROSILICON_HD31_video-video-index0` (currently `/dev/video2`), MJPG 1280x720@30 |
+| Host tools | `gcc`, `make`, `git`, `mtools`, `ffmpeg`, `v4l2-ctl`, python3 + pyserial; **no node** (flashy unavailable) |
+| rpiboot | built from source at `~/usbboot/rpiboot` (usbboot `2a2d584`, 2026-12-08) |
 
-The names `/dev/usb0` / `/dev/usb1` do not exist; always use the by-id paths
-above (they survive `ttyUSB*` renumbering).
+The names `/dev/usb0` / `/dev/usb1` do not exist; always use the by-id path
+above (it survives `ttyUSB*` renumbering). The old Pi3 host had a CH340 aux
+port; the Intel host has none, and `reset-capture` skips it when absent.
 
-The CP2102 is confirmed as the emulator debug UART (it carried the full
-Circle boot log). The CH340 role is **not yet confirmed**: it may be a second
-tap on the same UART or the SLAVE/bootloader path. Run `reset-capture` and
-compare the two logs to decide.
+**rpiboot works on the Intel host.** The Pi3 `dwc_otg` controller was what
+stalled the second-stage `start.elf` transfer; the Intel xHCI host completes
+it (`Second stage boot server done`, CM SD exposed as `/dev/sda`). Use the
+`rpiboot` command below; no sudo is needed on this host (`99-rpiboot.rules`
+already grants the boot ROM to the user).
 
 ## Architecture
 
@@ -58,32 +60,103 @@ plus any `FATAL` lines. A boot that stops before `video_ready` is a boot
 failure, not a pass; serial evidence and HDMI evidence are always kept
 separate.
 
-## SD-card deployment over SLAVE (rpiboot)
+Two capture gotchas (verified 2026-12-08):
+
+- **The first UVC frames are black.** The HD31 emits black frames until it
+  locks onto the HDMI signal, so a plain `-frames:v 1` grab always saves a
+  4352-byte black PNG. `shot` now decodes and discards `--warmup` frames
+  (default 20, i.e. ~0.7 s at 30 fps) before saving; a good 1280x720 frame is
+  ~160 KB. `record` still starts on the black lead-in — skip the first second
+  when analysing the clip.
+- **UART goes quiet once the RPMC bus is enabled.** With `msxbus=on`,
+  `LoadMsxConfig` hands GPIO 14/15 to the bus and turns the serial log off
+  before the boot milestones are emitted. Early boot evidence then lives in
+  `boot.log` on the data partition (read back through rpiboot), not on the
+  CP2102.
+
+## Deployment paths
+
+Two ways to get a built image onto the board:
+
+1. **rpiboot mass storage (primary, proven on the Intel host).** Put the CM in
+   USB boot mode, run `hwlab rpiboot`, then `hwlab card-inspect` /
+   `hwlab deploy`. No SD-card swapping and no serial bootloader.
+2. **UART serial bootloader (fallback, needs one-time card prep).** See below.
+
+## UART serial bootloader (primary)
+
+The Circle bootloader (`circle/tools/bootloader`, IHEX-F protocol) runs from
+the SD card and receives kernels over the CM UART (GPIO14/15 = the CP2102
+debug link, 115200 baud as built).
+
+One-time card prep (needs physical card access once):
+
+1. Copy the contents of `tools/hwlab/bootloader-card/` onto the SD card's
+   **boot (FAT) partition**, replacing its boot files:
+   `bootcode.bin`, `start.elf`, `fixup.dat`, `kernel7.img`, `config.txt`.
+   Keep the existing data partition (msx.ini, BIOS/, ROMs) untouched.
+2. Put the card back, power the board normally (no boot jumper). It now
+   boots into the bootloader and prints `IHEX-F` on the UART.
+
+Then each deploy is fully scriptable:
+
+```bash
+tools/hwlab/hwlab flash-ihex --image src/app/msx.img   # streams IHEX, sends 'g'
+tools/hwlab/hwlab serial --until 'boot: releasing emulation core' --seconds 90
+tools/hwlab/hwlab shot
+```
+
+`flash-ihex` sends the 256x0x80+'R' reset, waits for the `IHEX` banner,
+streams Intel-HEX records of the raw image at 0x8000, waits `#EOF:ok`, then
+`g`. To re-flash, reset the board into the bootloader again (power cycle);
+a reboot-magic string can automate this later if added to the emulator.
+
+## SD-card deployment over SLAVE (rpiboot) — primary
 
 The SLAVE connector is the CM USB device port. With the nRPIBOOT jumper
 fitted and the board powered, it enumerates as `0a5c:2764 BCM2710 Boot`;
-`sudo rpiboot` on the lab host then exposes the target SD card as a USB
+`rpiboot` on the lab host then exposes the target SD card as a USB
 mass-storage disk (`/dev/sdX`, **never** the host's own `mmcblk0`).
 
 ```bash
-ssh lab-host sudo rpiboot          # board must be in boot mode
-tools/hwlab/hwlab card-inspect     # read-only: partitions, files, config.txt
+tools/hwlab/hwlab rpiboot              # runs ~/usbboot/rpiboot -d msd (90 s cap)
+tools/hwlab/hwlab card-inspect         # read-only: partitions, files, config.txt
 tools/hwlab/hwlab deploy --image src/app/msx.img
 # then remove the boot jumper / normal-reset the board and capture:
 tools/hwlab/hwlab serial --until 'boot: releasing emulation core' --seconds 90
 tools/hwlab/hwlab shot
 ```
 
+Card access is direct through **mtools** (`mdir`/`mcopy -i /dev/sdX1`), so no
+mount and no sudo are required once the user can read/write the block device.
+The agent falls back to a `sudo mount` path if mtools is unavailable.
+
+One-time host setup (needs sudo once) for block-device + UART access:
+
+```bash
+sudo tee /etc/udev/rules.d/99-msx-lab.rules >/dev/null <<'EOF'
+# CM mass-storage gadget exposed by rpiboot
+SUBSYSTEM=="block", KERNEL=="sd*", ATTRS{idVendor}=="0a5c", ATTRS{idProduct}=="0001", MODE="0666"
+# CP2102 debug UART
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE="0666"
+EOF
+sudo udevadm control --reload-rules && sudo udevadm trigger
+```
+
 `card-deploy` only touches USB-transport disks, refuses an already-mounted
 boot partition, writes plain file names into the boot partition, verifies
-SHA-256 after copy, and syncs before unmount. It never writes the data
+SHA-256 by reading the file back, and syncs. It never writes the data
 partition and never publishes releases.
 
-Host gotcha (2026-12-07): the Pi3 `dwc_otg` controller can wedge during
-rpiboot ("FSM NP transfer" timeouts). `dwc_otg.speed=1` was tried and made
-bootcode transfer fail consistently; HS mode transferred bootcode fine.
-Keep the host at default speed; on a wedge, reboot the host and power-cycle
-the board rather than retrying in a loop.
+Card gotcha (2026-12-08): this card's `config.txt` carried `dmi_drive=2`
+instead of `hdmi_drive=2`, so HDMI mode was never forced. Deploying
+`release/v1.0/config.txt` along with the image fixes it:
+`hwlab deploy --image src/app/msx.img --file release/v1.0/config.txt:config.txt`.
+
+Host gotcha (2026-12-07/08): the Pi3's `dwc_otg` controller wedged during
+rpiboot; the Intel xHCI host completes the same transfer, so deployment now
+runs there. A failed rpiboot attempt still wedges the CM; power-cycle it
+before retrying.
 
 ## Flashing (Circle serial bootloader)
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Hardware-lab agent for BlueberryMSX-BareMetal.
 
-Runs ON the lab host (raspberrypi3b.local) next to the Waveshare CM board.
-The local wrapper (tools/hwlab/hwlab) pushes this file over SSH, invokes one
-command per run and pulls the artifacts back into the repository.
+Runs ON the lab host (asus-c433t.local, Intel x86_64) next to the Waveshare
+CM board. The local wrapper (tools/hwlab/hwlab) pushes this file over SSH,
+invokes one command per run and pulls the artifacts back into the repository.
 
 Commands:
   discover                 JSON inventory of serial/video devices and holders
@@ -27,9 +27,11 @@ import hashlib
 import json
 import os
 import re
+import select
 import shutil
 import subprocess
 import sys
+import termios
 import time
 
 # Boot milestones in expected order, matched against UART log lines.
@@ -49,6 +51,65 @@ FATALS = [r"FATAL", r"Kernel panic", r"kernel halted"]
 
 def emit(obj):
     print(json.dumps(obj, indent=2, sort_keys=True))
+
+
+class SerialPort:
+    """Minimal pyserial-compatible port built on termios/select.
+
+    The lab hosts do not always have pyserial installed, and this only needs
+    raw 8N1 + a bounded read timeout. Methods mirror the pyserial calls used
+    by this agent: read, write, flush, reset_input_buffer, close."""
+
+    def __init__(self, path, baud=115200, timeout=0.1):
+        self.path = path
+        self.timeout = timeout
+        self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        try:
+            speed = getattr(termios, "B%d" % int(baud))
+        except AttributeError:
+            os.close(self.fd)
+            raise ValueError("unsupported baud rate: %s" % baud)
+        attrs = termios.tcgetattr(self.fd)
+        attrs[0] = 0                                # iflag: raw
+        attrs[1] = 0                                # oflag: raw
+        attrs[2] = termios.CS8 | termios.CLOCAL | termios.CREAD
+        attrs[3] = 0                                # lflag: raw
+        attrs[4] = speed
+        attrs[5] = speed
+        attrs[6][termios.VMIN] = 0
+        attrs[6][termios.VTIME] = 0
+        termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
+
+    def read(self, size=4096):
+        r, _, _ = select.select([self.fd], [], [], self.timeout)
+        if not r:
+            return b""
+        try:
+            return os.read(self.fd, size)
+        except BlockingIOError:
+            return b""
+
+    def write(self, data):
+        view = memoryview(data)
+        while view:
+            try:
+                n = os.write(self.fd, view)
+            except BlockingIOError:
+                select.select([], [self.fd], [], 1.0)
+                continue
+            view = view[n:]
+        return len(data)
+
+    def flush(self):
+        termios.tcdrain(self.fd)
+
+    def reset_input_buffer(self):
+        termios.tcflush(self.fd, termios.TCIFLUSH)
+
+    def close(self):
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
 
 
 def die(msg, **extra):
@@ -72,13 +133,15 @@ def cmd_discover(_args):
             for name in sorted(os.listdir(base)):
                 p = os.path.join(base, name)
                 inv["serial_links"][p] = os.path.realpath(p)
-    for tool in ("screen", "ffmpeg", "v4l2-ctl", "python3", "node"):
+    for tool in ("screen", "ffmpeg", "v4l2-ctl", "python3", "node",
+                 "mcopy", "mdir", "rpiboot"):
         inv["tools"][tool] = shutil.which(tool)
     try:
-        import serial
+        import serial  # noqa: F401 - optional, agent has its own termios port
         inv["tools"]["pyserial"] = serial.__version__
     except ImportError:
         inv["tools"]["pyserial"] = None
+    inv["tools"]["serial_backend"] = "termios (built-in)"
     if shutil.which("v4l2-ctl"):
         out = subprocess.run(["v4l2-ctl", "--list-devices"],
                              capture_output=True, text=True, timeout=15)
@@ -93,16 +156,22 @@ def cmd_discover(_args):
                            timeout=10)
         pids = (f.stdout + f.stderr).split()
         inv["holders"][dev] = [p for p in pids if p.isdigit()]
+    inv["usb_disks"] = _usb_disks()
+    if inv["usb_disks"]:
+        d = inv["usb_disks"][0]
+        inv["usb_partitions"] = [p for p in sorted(os.listdir("/sys/block/" + d))
+                                 if p.startswith(d)]
+        boot = _boot_dev(d)
+        inv["boot_readable"] = os.access(boot, os.R_OK)
+        inv["boot_writable"] = os.access(boot, os.W_OK)
+        inv["boot_access"] = "mtools" if (_mtools() and inv["boot_readable"]) \
+            else "mount"
     emit(inv)
 
 
 def cmd_serial(args):
     try:
-        import serial
-    except ImportError:
-        die("pyserial is not installed on the lab host")
-    try:
-        ser = serial.Serial(args.port, args.baud, timeout=0.1)
+        ser = SerialPort(args.port, args.baud, timeout=0.1)
     except Exception as exc:
         die("cannot open serial port (busy or missing?): %s" % exc,
             port=args.port)
@@ -192,9 +261,16 @@ def _ffmpeg(args, extra):
 
 
 def cmd_shot(args):
-    size = _ffmpeg(args, ["-frames:v", "1"])
+    # The UVC bridge emits black frames until it locks onto the HDMI signal,
+    # so a plain single-frame grab always saves the black first frame. Decode
+    # and discard --warmup frames (default 20) first, then keep the next one.
+    warmup = max(0, args.warmup)
+    extra = []
+    if warmup:
+        extra = ["-vf", "select=gte(n\\,%d)" % warmup]
+    size = _ffmpeg(args, extra + ["-frames:v", "1"])
     emit(dict(ok=True, device=args.device, size=args.size,
-              out=args.out, bytes=size))
+              out=args.out, bytes=size, warmup=warmup))
 
 
 def cmd_record(args):
@@ -209,15 +285,11 @@ def cmd_flash(args):
     The target must already be running the Circle bootloader from its SD
     card. This does NOT work against a board running the emulator; reset
     into the bootloader first."""
-    try:
-        import serial
-    except ImportError:
-        die("pyserial is not installed on the lab host")
     if not os.path.isfile(args.image):
         die("image not found: %s" % args.image)
     size = os.path.getsize(args.image)
     try:
-        ser = serial.Serial(args.port, args.baud, timeout=1)
+        ser = SerialPort(args.port, args.baud, timeout=1.0)
     except Exception as exc:
         die("cannot open serial port (busy or missing?): %s" % exc,
             port=args.port)
@@ -246,6 +318,86 @@ def cmd_flash(args):
               duration_s=round(time.monotonic() - start, 3)))
 
 
+def _ihex_records(data, base=0x8000, per=16):
+    """Intel HEX records for a flat binary loaded at `base`.
+    Emits an extended-linear-address record whenever the upper 16 bits
+    change, then 16-byte data records, then the EOF record."""
+    out = []
+    cur_ela = None
+    off = 0
+    while off < len(data):
+        addr = base + off
+        ela = (addr >> 16) & 0xFFFF
+        if ela != cur_ela:
+            rec = bytes([2, 0, 0, 4, (ela >> 8) & 0xFF, ela & 0xFF])
+            out.append(b":" + rec.hex().upper().encode()
+                       + ("%02X" % ((-sum(rec)) & 0xFF)).encode() + b"\r\n")
+            cur_ela = ela
+        chunk = data[off:off + per]
+        a16 = addr & 0xFFFF
+        rec = bytes([len(chunk), (a16 >> 8) & 0xFF, a16 & 0xFF, 0]) + chunk
+        out.append(b":" + rec.hex().upper().encode()
+                   + ("%02X" % ((-sum(rec)) & 0xFF)).encode() + b"\r\n")
+        off += len(chunk)
+    out.append(b":00000001FF\r\n")
+    return out
+
+
+def cmd_flash_ihex(args):
+    """Flash a raw kernel image to the Circle serial bootloader (IHEX-F).
+    The board must already be running the bootloader from its SD card.
+    Protocol: 256x0x80 + 'R' reset, wait for 'IHEX' banner, stream Intel
+    HEX records, wait '#EOF:ok', send 'g' to launch. Uses ASCII hex mode
+    (robust); the bootloader runs at --baud (must match its build)."""
+    if not os.path.isfile(args.image):
+        die("image not found: %s" % args.image)
+    with open(args.image, "rb") as f:
+        data = f.read()
+    try:
+        ser = SerialPort(args.port, args.baud, timeout=0.2)
+    except Exception as exc:
+        die("cannot open serial port (busy or missing?): %s" % exc,
+            port=args.port)
+    start = time.monotonic()
+
+    def read_until(token, timeout):
+        buf = b""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            chunk = ser.read(256)
+            if chunk:
+                buf += chunk
+                if token in buf:
+                    return buf
+                if b"#ERR:" in buf:
+                    die("bootloader error: %r" % buf.decode("utf-8", "replace"))
+        die("timeout waiting for %r (got %r)"
+            % (token, buf.decode("utf-8", "replace")))
+
+    try:
+        ser.reset_input_buffer()
+        ser.write(b"\x80" * 256 + b"R")
+        ser.flush()
+        banner = read_until(b"IHEX", args.ready_timeout)
+        fast = b"IHEX-F" in banner
+        records = _ihex_records(data, args.base, args.record_size)
+        for rec in records:
+            ser.write(rec)
+        ser.flush()
+        read_until(b"#EOF:ok", args.eof_timeout)
+        time.sleep(args.go_delay)
+        ser.write(b"g")
+        ser.flush()
+    except Exception as exc:
+        ser.close()
+        die("flash failed: %s" % exc)
+    ser.close()
+    emit(dict(ok=True, image=args.image, port=args.port, baud=args.baud,
+              bytes=len(data), records=len(records), fast_bootloader=fast,
+              base="0x%X" % args.base,
+              duration_s=round(time.monotonic() - start, 3)))
+
+
 def _usb_disks():
     """Block devices behind USB (the rpiboot-exposed target SD card).
     NEVER returns the host's own mmcblk0: only sd* with a USB sysfs path."""
@@ -267,17 +419,56 @@ def _sudo(*cmd):
                           capture_output=True, text=True, timeout=60)
 
 
-def cmd_card_inspect(_args):
+def _mtools():
+    """True when mtools is available for direct FAT access (no root)."""
+    return bool(shutil.which("mcopy") and shutil.which("mdir"))
+
+
+def _boot_dev(disk):
+    return "/dev/%s1" % disk
+
+
+def _mounts():
+    try:
+        with open("/proc/mounts") as f:
+            return {line.split()[0] for line in f if line.split()}
+    except OSError:
+        return set()
+
+
+def _card_disks_or_die():
     disks = _usb_disks()
     if len(disks) != 1:
         die("expected exactly one USB mass-storage disk (rpiboot), found %r"
             % disks)
-    disk = disks[0]
+    return disks[0], [p for p in sorted(os.listdir("/sys/block/" + disks[0]))
+                      if p.startswith(disks[0])]
+
+
+def _inspect_mtools(disk, boot):
+    parts = [p for p in sorted(os.listdir("/sys/block/" + disk))
+             if p.startswith(disk)]
+    r = subprocess.run(["mdir", "-i", boot, "-b", "::"],
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        die("mdir failed on %s: %s" % (boot, r.stderr.strip()))
+    files = [ln.strip().replace("\\", "/") for ln in r.stdout.splitlines()
+             if ln.strip()]
+    config = None
+    c = subprocess.run(["mcopy", "-i", boot, "::config.txt", "-"],
+                       capture_output=True, timeout=60)
+    if c.returncode == 0:
+        config = c.stdout.decode("utf-8", "replace")
+    emit(dict(ok=True, disk=disk, partitions=parts, boot_files=files,
+              config_txt=config, access="mtools"))
+
+
+def _inspect_mount(disk, boot):
     parts = [p for p in sorted(os.listdir("/sys/block/" + disk))
              if p.startswith(disk)]
     mnt = "/tmp/hwlab-card-inspect"
     os.makedirs(mnt, exist_ok=True)
-    m = _sudo("mount", "-o", "ro", "/dev/%s1" % disk, mnt)
+    m = _sudo("mount", "-o", "ro", boot, mnt)
     if m.returncode != 0:
         die("cannot mount boot partition read-only: %s" % m.stderr.strip())
     files = []
@@ -296,30 +487,52 @@ def cmd_card_inspect(_args):
         _sudo("umount", mnt)
         os.rmdir(mnt)
     emit(dict(ok=True, disk=disk, partitions=parts, boot_files=files,
-              config_txt=config))
+              config_txt=config, access="mount"))
 
 
-def cmd_card_deploy(args):
-    disks = _usb_disks()
-    if len(disks) != 1:
-        die("expected exactly one USB mass-storage disk (rpiboot), found %r"
-            % disks)
-    disk = disks[0]
-    boot = "/dev/%s1" % disk
-    with open("/proc/mounts") as f:
-        for line in f:
-            if line.split()[0] == boot:
-                die("boot partition already mounted: %s" % line.strip())
-    pairs = []
-    for spec in args.pair:
-        src, _, dst = spec.partition(":")
-        if not dst:
-            dst = os.path.basename(src)
-        if not os.path.isfile(src):
-            die("source file not found: %s" % src)
-        if "/" in dst or dst in (".", ".."):
-            die("destination must be a plain file name: %s" % dst)
-        pairs.append((src, dst))
+def cmd_card_inspect(_args):
+    disk, _parts = _card_disks_or_die()
+    boot = _boot_dev(disk)
+    if _mtools() and os.access(boot, os.R_OK):
+        _inspect_mtools(disk, boot)
+    else:
+        _inspect_mount(disk, boot)
+
+
+def _sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _deploy_mtools(boot, pairs):
+    import tempfile
+    results = []
+    for src, dst in pairs:
+        r = subprocess.run(["mcopy", "-i", boot, "-o", "-p", src, "::" + dst],
+                           capture_output=True, text=True, timeout=300)
+        if r.returncode != 0:
+            die("mcopy failed for %s: %s" % (dst, r.stderr.strip()))
+        with tempfile.TemporaryDirectory(prefix="hwlab-verify") as td:
+            back = os.path.join(td, dst)
+            b = subprocess.run(["mcopy", "-i", boot, "::" + dst, back],
+                               capture_output=True, text=True, timeout=300)
+            if b.returncode != 0:
+                die("verify read-back failed for %s: %s"
+                    % (dst, b.stderr.strip()))
+            h_src = _sha256_file(src)
+            h_dst = _sha256_file(back)
+            nbytes = os.path.getsize(back)
+        if h_src != h_dst:
+            die("verify failed for %s" % dst)
+        results.append(dict(dst=dst, bytes=nbytes, sha256=h_dst))
+    os.sync()
+    return results
+
+
+def _deploy_mount(boot, pairs):
     mnt = "/tmp/hwlab-card-deploy"
     os.makedirs(mnt, exist_ok=True)
     m = _sudo("mount", boot, mnt)
@@ -342,7 +555,30 @@ def cmd_card_deploy(args):
     finally:
         _sudo("umount", mnt)
         os.rmdir(mnt)
-    emit(dict(ok=True, disk=disk, written=results))
+    return results
+
+
+def cmd_card_deploy(args):
+    disk, _parts = _card_disks_or_die()
+    boot = _boot_dev(disk)
+    if boot in _mounts():
+        die("boot partition already mounted: %s" % boot)
+    pairs = []
+    for spec in args.pair:
+        src, _, dst = spec.partition(":")
+        if not dst:
+            dst = os.path.basename(src)
+        if not os.path.isfile(src):
+            die("source file not found: %s" % src)
+        if "/" in dst or dst in (".", ".."):
+            die("destination must be a plain file name: %s" % dst)
+        pairs.append((src, dst))
+    if _mtools() and os.access(boot, os.R_OK | os.W_OK):
+        results = _deploy_mtools(boot, pairs)
+        emit(dict(ok=True, disk=disk, written=results, access="mtools"))
+    else:
+        results = _deploy_mount(boot, pairs)
+        emit(dict(ok=True, disk=disk, written=results, access="mount"))
 
 
 def main():
@@ -367,6 +603,8 @@ def main():
     p = sub.add_parser("shot")
     p.add_argument("--device", default="/dev/video0")
     p.add_argument("--size", default="1280x720")
+    p.add_argument("--warmup", type=int, default=20,
+                   help="frames to decode and discard before saving")
     p.add_argument("--out", required=True)
 
     p = sub.add_parser("record")
@@ -381,9 +619,19 @@ def main():
     p.add_argument("--baud", type=int, default=115200)
     p.add_argument("--go-delay", type=float, default=1.0)
 
+    p = sub.add_parser("flash-ihex")
+    p.add_argument("--image", required=True)
+    p.add_argument("--port", required=True)
+    p.add_argument("--baud", type=int, default=115200)
+    p.add_argument("--base", type=lambda x: int(x, 0), default=0x8000)
+    p.add_argument("--record-size", type=int, default=16)
+    p.add_argument("--ready-timeout", type=float, default=15.0)
+    p.add_argument("--eof-timeout", type=float, default=120.0)
+    p.add_argument("--go-delay", type=float, default=0.2)
+
     args = ap.parse_args()
     {"discover": cmd_discover, "serial": cmd_serial, "shot": cmd_shot,
-     "record": cmd_record, "flash": cmd_flash,
+     "record": cmd_record, "flash": cmd_flash, "flash-ihex": cmd_flash_ihex,
      "card-inspect": cmd_card_inspect, "card-deploy": cmd_card_deploy}[args.cmd](args)
 
 

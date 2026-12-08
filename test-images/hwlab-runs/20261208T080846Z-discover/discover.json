@@ -1,0 +1,47 @@
+{
+  "boot_access": "mount",
+  "boot_readable": false,
+  "boot_writable": false,
+  "holders": {
+    "/dev/ttyUSB0": [],
+    "/dev/video0": []
+  },
+  "host": "asus-c433t",
+  "kernel": "7.3.6-3-cachyos",
+  "ok": true,
+  "serial_links": {
+    "/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0": "/dev/ttyUSB0",
+    "/dev/serial/by-path/pci-0000:00:14.0-usb-0:2:1.0-port0": "/dev/ttyUSB0",
+    "/dev/serial/by-path/pci-0000:00:14.0-usbv2-0:2:1.0-port0": "/dev/ttyUSB0"
+  },
+  "time": "2026-12-08T19:08:47",
+  "tools": {
+    "ffmpeg": "/usr/bin/ffmpeg",
+    "mcopy": "/usr/bin/mcopy",
+    "mdir": "/usr/bin/mdir",
+    "node": "/usr/bin/node",
+    "pyserial": null,
+    "python3": "/usr/bin/python3",
+    "rpiboot": null,
+    "screen": null,
+    "v4l2-ctl": "/usr/bin/v4l2-ctl"
+  },
+  "usb_disks": [
+    "sda"
+  ],
+  "usb_partitions": [
+    "sda1",
+    "sda2"
+  ],
+  "video_devices": [
+    "HD31 video: HD31 video (usb-0000:00:14.0-5.2):",
+    "\t/dev/video2",
+    "\t/dev/video3",
+    "\t/dev/media1",
+    "",
+    "USB2.0 HD UVC WebCam: USB2.0 HD (usb-0000:00:14.0-9):",
+    "\t/dev/video0",
+    "\t/dev/video1",
+    "\t/dev/media0"
+  ]
+}

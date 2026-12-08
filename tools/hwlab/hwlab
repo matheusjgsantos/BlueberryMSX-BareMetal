@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # hwlab - local driver for the BlueberryMSX-BareMetal hardware lab.
 #
-# Runs on the dev machine; drives the lab host (raspberrypi3b.local) over
+# Runs on the dev machine; drives the lab host (asus-c433t.local) over
 # non-interactive SSH and pulls evidence into the repository under
 # test-images/hwlab-runs/<timestamp>-<label>/.
 #
 # Commands:
 #   push                          install/refresh the agent on the lab host
 #   discover                      device inventory (serial, video, holders)
+#   rpiboot [--timeout N]         expose the CM SD card as USB mass storage
 #   serial [opts]                 passive UART capture + boot-milestone oracle
 #   shot [opts]                   one HDMI frame
 #   record [opts]                 short HDMI recording
@@ -19,23 +20,23 @@
 #                                 board reset (identifies UART vs SLAVE roles)
 #
 # Environment:
-#   HWLAB_HOST   SSH destination (default matheusjgsantos@raspberrypi3b.local)
+#   HWLAB_HOST   SSH destination (default matheusjgsantos@asus-c433t.local)
 #
 # Safety: flash requires an explicit --port; nothing here publishes releases
 # or writes to SD cards. See tools/hwlab/README.md.
 set -euo pipefail
 
-HOST="${HWLAB_HOST:-matheusjgsantos@raspberrypi3b.local}"
+HOST="${HWLAB_HOST:-matheusjgsantos@asus-c433t.local}"
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15)
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 RUNS="$REPO/test-images/hwlab-runs"
 AGENT="$HERE/hwlab_agent.py"
 
-# Stable device names (USB by-id; survive renumbering of ttyUSB*).
+# Stable device names (USB by-id; survive renumbering of ttyUSB*/video*).
 UART_PORT="/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0"
 AUX_PORT="/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"
-VIDEO_DEV="/dev/video0"
+VIDEO_DEV="/dev/v4l/by-id/usb-MACROSILICON_HD31_video-video-index0"
 
 rssh() { ssh "${SSH_OPTS[@]}" "$HOST" "$@"; }
 
@@ -84,6 +85,23 @@ discover)
     python3 -m json.tool "$run_dir/discover.json"
     echo "saved: $run_dir/discover.json"
     ;;
+rpiboot)
+    timeout=90; dir=msd
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        --timeout) timeout="$2"; shift 2 ;;
+        --dir) dir="$2"; shift 2 ;;
+        *) echo "unknown option: $1" >&2; exit 1 ;;
+        esac
+    done
+    run_dir="$RUNS/$(ts)-rpiboot"; mkdir -p "$run_dir"
+    rssh "cd ~/usbboot && timeout $timeout ./rpiboot -d $dir" \
+        > "$run_dir/rpiboot.log" 2>&1 || true
+    cat "$run_dir/rpiboot.log"
+    echo "--- block devices"
+    rssh "lsblk -o NAME,SIZE,TYPE,TRAN,FSTYPE,LABEL | grep -E '^sd|NAME' || echo NO_SD"
+    echo "evidence: $run_dir"
+    ;;
 serial)
     port="$UART_PORT"; baud=115200; seconds=30; until=""; label="serial"
     while [ $# -gt 0 ]; do
@@ -103,12 +121,13 @@ serial)
     echo "evidence: $run_dir"
     ;;
 shot|record)
-    device="$VIDEO_DEV"; size="1280x720"; seconds=10; label="$cmd"
+    device="$VIDEO_DEV"; size="1280x720"; seconds=10; label="$cmd"; warmup=20
     while [ $# -gt 0 ]; do
         case "$1" in
         --device) device="$2"; shift 2 ;;
         --size) size="$2"; shift 2 ;;
         --seconds) seconds="$2"; shift 2 ;;
+        --warmup) warmup="$2"; shift 2 ;;
         --label) label="$2"; shift 2 ;;
         *) echo "unknown option: $1" >&2; exit 1 ;;
         esac
@@ -118,7 +137,7 @@ shot|record)
     push
     if [ "$cmd" = shot ]; then
         ext=png
-        rssh "python3 hwlab/hwlab_agent.py shot --device $device --size $size --out hwlab/runs/$base.$ext" \
+        rssh "python3 hwlab/hwlab_agent.py shot --device $device --size $size --warmup $warmup --out hwlab/runs/$base.$ext" \
             > "$run_dir/agent-stdout.json" || true
     else
         ext=mkv
@@ -181,6 +200,26 @@ flash)
     scp "${SSH_OPTS[@]}" "$image" "$HOST:hwlab/images/$name" >/dev/null
     rssh "python3 hwlab/hwlab_agent.py flash --image hwlab/images/$name --port $port --baud $baud"
     ;;
+flash-ihex)
+    image=""; port="$UART_PORT"; baud=115200
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        --image) image="$2"; shift 2 ;;
+        --port) port="$2"; shift 2 ;;
+        --baud) baud="$2"; shift 2 ;;
+        *) echo "unknown option: $1" >&2; exit 1 ;;
+        esac
+    done
+    [ -n "$image" ] || {
+        echo "usage: hwlab flash-ihex --image FILE [--port DEV] [--baud N]" >&2
+        echo "The board must be running the Circle serial bootloader." >&2
+        exit 1; }
+    [ -f "$image" ] || { echo "image not found: $image" >&2; exit 1; }
+    push
+    name="$(basename "$image")"
+    scp "${SSH_OPTS[@]}" "$image" "$HOST:hwlab/images/$name" >/dev/null
+    rssh "python3 hwlab/hwlab_agent.py flash-ihex --image hwlab/images/$name --port '$port' --baud $baud"
+    ;;
 reset-capture)
     seconds=60; label="reset-capture"
     while [ $# -gt 0 ]; do
@@ -193,23 +232,34 @@ reset-capture)
     stamp="$(ts)"; base="${stamp}-${label}"
     run_dir="$RUNS/$base"; mkdir -p "$run_dir"
     push
-    echo "Starting ${seconds}s passive captures on BOTH serial ports..."
+    have_aux=0
+    rssh "[ -e '$AUX_PORT' ]" && have_aux=1 || true
+    if [ "$have_aux" = 1 ]; then
+        echo "Starting ${seconds}s passive captures on BOTH serial ports..."
+    else
+        echo "Starting ${seconds}s passive capture on the debug UART (no aux port)..."
+    fi
     rssh "python3 hwlab/hwlab_agent.py serial --port '$UART_PORT' --seconds $seconds --out hwlab/runs/${base}-uart" \
         > "$run_dir/uart-stdout.json" 2>&1 &
     pid_uart=$!
-    rssh "python3 hwlab/hwlab_agent.py serial --port '$AUX_PORT' --seconds $seconds --out hwlab/runs/${base}-aux" \
-        > "$run_dir/aux-stdout.json" 2>&1 &
-    pid_aux=$!
+    pid_aux=""
+    if [ "$have_aux" = 1 ]; then
+        rssh "python3 hwlab/hwlab_agent.py serial --port '$AUX_PORT' --seconds $seconds --out hwlab/runs/${base}-aux" \
+            > "$run_dir/aux-stdout.json" 2>&1 &
+        pid_aux=$!
+    fi
     sleep 2
     echo ">>> RESET THE WAVESHARE BOARD NOW (captures run for ${seconds}s) <<<"
     wait "$pid_uart" || true
-    wait "$pid_aux" || true
+    [ -n "$pid_aux" ] && wait "$pid_aux" || true
     scp "${SSH_OPTS[@]}" "$HOST:hwlab/runs/${base}-uart.*" "$run_dir/" >/dev/null 2>&1 || true
-    scp "${SSH_OPTS[@]}" "$HOST:hwlab/runs/${base}-aux.*" "$run_dir/" >/dev/null 2>&1 || true
+    if [ -n "$pid_aux" ]; then
+        scp "${SSH_OPTS[@]}" "$HOST:hwlab/runs/${base}-aux.*" "$run_dir/" >/dev/null 2>&1 || true
+    fi
     show_summary "$run_dir"
     echo "evidence: $run_dir"
     ;;
 help|*)
-    sed -n '2,27p' "$0"
+    sed -n '2,29p' "$0"
     ;;
 esac

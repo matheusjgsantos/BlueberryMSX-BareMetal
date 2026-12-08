@@ -1,0 +1,16 @@
+{
+  "baud": 115200,
+  "bytes": 0,
+  "duration_s": 90.005,
+  "exit": "timeout",
+  "fatals": [],
+  "lines": 0,
+  "log": "hwlab/runs/20261207T114035Z-role-identification-aux.log",
+  "milestones": {},
+  "ok": true,
+  "port": "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0",
+  "raw": "hwlab/runs/20261207T114035Z-role-identification-aux.bin",
+  "seconds_requested": 90.0,
+  "until": null,
+  "until_matched": false
+}

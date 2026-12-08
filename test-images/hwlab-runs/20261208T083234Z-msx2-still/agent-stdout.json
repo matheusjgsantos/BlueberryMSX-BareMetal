@@ -1,0 +1,8 @@
+{
+  "bytes": 160805,
+  "device": "/dev/v4l/by-id/usb-MACROSILICON_HD31_video-video-index0",
+  "ok": true,
+  "out": "hwlab/runs/20261208T083234Z-msx2-still.png",
+  "size": "1280x720",
+  "warmup": 20
+}
