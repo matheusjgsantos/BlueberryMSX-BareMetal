@@ -45,7 +45,14 @@ and TEXT2, 256 for the other modes. Callers allocate
 complete source to the physical framebuffer, and the frame dump hook, periodic
 PPM and ALT+F10 capture all write the real width and height. There is no crop,
 downsample or source-side resampling. The `.VDS` binary format is unchanged.
-Legacy-mode output remains 256x192.
+Legacy-mode output remains 256x192. Legacy SCREEN 1-3 now uses the V9938
+programmable palette and per-raster register state through a TMS9918
+single-line renderer, rather than an end-of-frame snapshot and the fixed MSX1
+palette. The line state holds the display/mode registers and a palette
+snapshot, so legacy tile bases, bitmap/text tables, mode changes and palette
+writes all split at the raster line where the CPU write occurred. The frame is
+as wide as its widest line; 256-dot lines inside a 512-dot frame keep their
+native dots and use backdrop for the remaining dots.
 
 ### Text modes
 
@@ -173,7 +180,8 @@ Unchecked items are not implemented/verified, even if some happy paths work.
 ### VDP scanout
 
 - [ ] GRAPHIC1-7 and MULTICOLOR mode coverage, including 192/212-line
-      selection where applicable.
+      selection where applicable. GRAPHIC1/2 and MULTICOLOR now have
+      per-raster register/palette state; 212-line legacy scanout remains open.
 - [x] Full native horizontal resolution for SCREEN 6/7 and TEXT2: 512 dots
       end-to-end (renderer, blit, PPM/capture, replay).
 - [x] TEXT2 80-column text renderer: 6-dot glyphs between 8-dot borders,
@@ -187,8 +195,11 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       TEXT1/TEXT2 and sprite-2 scanout paths; SCREEN 8 direct-colour zero stays
       opaque, and SCREEN 6 uses the separate even/odd two-bit R#7 backdrop.
       Host tests include SCREEN 5-8, TEXT1/TEXT2 and sprites plus an
-      R#1/R#8 raster split and VBlank carry. **Still open:** legacy tile-mode raster scanout,
-      mid-frame mode and palette writes, external superimposition and hardware
+      R#1/R#8 raster split and VBlank carry. Legacy SCREEN 1-3, mid-frame
+      legacy/bitmap mode changes, and mid-frame palette writes now have
+      host-tested per-line coverage (`test_legacy_raster_register_split`,
+      `test_midframe_mode_split`, `test_midframe_palette_split`). **Still
+      open:** external superimposition, 212-line legacy scanout, and hardware
       verification. Do not mark the combined checklist item complete yet.
 - [ ] Tile-table masking/vertical scroll, R#18 set-adjust and border placement.
 - [ ] R#9 interlace and even/odd page selection, field status and output.
@@ -260,7 +271,50 @@ sprites and no regressions across a fixed multi-title/multi-mode matrix on
 both Pi 3 and Pi 4 before release. Keep host, emulator-reference and hardware
 results separate in reports.
 
-## Current verification record (2026-11-16)
+## Verification record
+
+### 2026-12-09
+
+- Legacy tile and split-raster tranche: `V9938_LineState` now carries the
+  display/mode registers and a per-line palette snapshot. `v9938_render()`
+  dispatches each row through the mode in force on that row: native
+  SCREEN 4-8, TEXT1/TEXT2, or the TMS9918-compatible SCREEN 1-3 tile engine
+  with the V9938 programmable palette. `v9938_display_width()` uses the widest
+  mode present in the frame, and 256-dot lines inside a 512-dot frame keep
+  their native dots with backdrop fill (no stretching).
+- VBlank writes now affect the next frame through the normal register state;
+  they no longer overwrite the split history of the frame about to be
+  rendered. `v9938_render()` marks the line history consumed, so direct
+  write/render callers fall back to a single current-register snapshot until
+  the next `v9938_frame_start()`. The Aleste and sprite-blanking regressions
+  were updated to model the frame boundary explicitly rather than relying on
+  the old carry side effect.
+- New host regressions in `host-test/vdp_raster_split_test.c`:
+  `test_legacy_raster_register_split` (SCREEN 1 name-table split),
+  `test_midframe_mode_split` (SCREEN 1 -> SCREEN 5 at active row 32), and
+  `test_midframe_palette_split` (palette entry 1 changes at active row 32).
+  `bash host-test/run_v9938_test.sh` passes all V9938 and raster tests;
+  MSX1/MSX2 600-frame boot, Coleco profile and framebuffer blit suites pass.
+  Pi 3 `make -C src/app RASPPI=3` passes (`msx.img` 586,408 bytes,
+  `_end=0x001ae6e0 <= 0x208000`, SHA-256
+  `27d16961c8362a7b45f7ba0e5faabbf5fa9d9a6b7c2be65f2b64838a43fd70a7`).
+- UART/HDMI development loop hardware-verified on the Waveshare CM3+:
+  `msxbus=off`, `log=uart`, CP2102 carries logs and the line protocol. `PING`,
+  `STATUS`, `KEY`, `HOLD`, `RELEASE`, `TYPE`, `ROM`, `UI`, `SHOT`, `PAUSE`,
+  `RESUME` respond; `PAUSE/RESUME` and `UI F11`/ESC were checked through
+  `STATUS` (`paused=`/`menu=`). A normal SLAVE cable forces `BCM2710 Boot`
+  because VBUS feeds `nBOOT0EN`, so it is a provisioning-only path
+  (`hwlab provision`), not a runtime control path.
+- Test cartridges are generated by `tools/hwlab/test-rom/make_vdp_test_rom.py`.
+  `VDP_LEGACY.ROM` and `VDP_SPLIT.ROM` were executed in a temporary MSX2 host
+  harness: the legacy screen has the expected three colours, and the split
+  screen shows green above active row 100 and red below it (with
+  `R0=00 R1=60 R2=06 R3=80 R4=00 R9=80 R19=64 R23=00`). These are host
+  results; loading them on the physical board and comparing captured pixels
+  is the next hardware step. Do not mark the hardware verification gate
+  complete from the UART/C-BIOS checks alone.
+
+### 2026-11-16
 
 - Native V9938 display-off/colour-zero follow-up: blueMSX `Common.h`
   `RefreshLine5/6/8` fills blanked lines with the backdrop; `VDP.c`

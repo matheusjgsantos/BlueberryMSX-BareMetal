@@ -46,11 +46,8 @@ static void write_register(V9938 *vdp, unsigned reg, uint8_t value)
     v9938_write_port(vdp, 0x99, (uint8_t)(0x80 | reg));
 }
 
-static void setup_screen5(V9938 *vdp)
+static void set_screen5_regs(V9938 *vdp)
 {
-    /* GRAPHIC 4 (SCREEN 5): R#0 = 0x06 selects the bitmap mode, R#1 = 0x62
-     * keeps the 8x8 sprite mode with display enabled. R#2 = 0x20 puts the
-     * page at 0x8000; R#8 disables sprites in the raster test fixture. */
     write_register(vdp, 0, 0x06);
     write_register(vdp, 1, 0x62);
     write_register(vdp, 8, 0x02);
@@ -62,8 +59,39 @@ static void setup_screen5(V9938 *vdp)
     write_register(vdp, 25, 0x00);
     write_register(vdp, 26, 0x00);
     write_register(vdp, 27, 0x00);
+}
+
+static void setup_screen5(V9938 *vdp)
+{
+    /* GRAPHIC 4 (SCREEN 5): R#0 = 0x06 selects the bitmap mode, R#1 = 0x62
+     * keeps the 8x8 sprite mode with display enabled. R#2 = 0x20 puts the
+     * page at 0x8000; R#8 disables sprites in the raster test fixture. */
+    set_screen5_regs(vdp);
     for (unsigned a = 0; a < 0x20000u; a++)
         vdp->vram[a] = (uint8_t)(a ^ (a >> 5) ^ (a >> 9));
+}
+
+static void set_legacy_regs(V9938 *vdp)
+{
+    write_register(vdp, 0, 0x00);
+    write_register(vdp, 1, 0x40);  /* display on, 8x8 sprites */
+    write_register(vdp, 2, 0x04);  /* name table at 0x1000 */
+    write_register(vdp, 3, 0x80);  /* colour table at 0x2000 */
+    write_register(vdp, 4, 0x00);  /* pattern table at 0x0000 */
+    write_register(vdp, 9, 0x80);  /* 212-line mode */
+    write_register(vdp, 18, 0x00);
+    write_register(vdp, 23, 0x00);
+    write_register(vdp, 25, 0x00);
+    write_register(vdp, 7, 0x00);
+    write_register(vdp, 10, 0x00);
+}
+
+static void write_palette(V9938 *vdp, unsigned index,
+                          unsigned r, unsigned g, unsigned b)
+{
+    write_register(vdp, 16, (uint8_t)index);
+    v9938_write_port(vdp, 0x9A, (uint8_t)((r << 4) | b));
+    v9938_write_port(vdp, 0x9A, (uint8_t)g);
 }
 
 /* Frame time (master ticks) at which the given raster line is scanned. */
@@ -245,9 +273,9 @@ static void test_aleste_vblank_hud_state(V9938 *vdp)
     write_register(vdp, 2, 0x3F);       /* Aleste VBlank handler */
     write_register(vdp, 23, 0x00);
 
-    /* Aleste programs R#19=8. The interrupt's raster line is measured from
-     * active display line zero; framebuffer row 0 is LINE_ZERO, not LINE_ZERO
-     * plus a mode-dependent crop. Rows 0-7 must therefore still be the HUD. */
+    /* The VBlank writes are registers for the next frame. Start that frame
+     * before modelling its line-interrupt split. */
+    v9938_frame_start(vdp);
     unsigned splitRaster = LINE_ZERO + 8u;
     v9938_set_frame_time(vdp, frame_time_for_raster(splitRaster), FRAME_TICKS);
     write_register(vdp, 2, 0x1F);       /* Aleste line-interrupt handler */
@@ -341,6 +369,9 @@ static void test_sprite_register_split(void)
     write_register(v, 6, 0x01);
     write_register(v, 11, 0x00);
     write_register(v, 1, 0x60);
+    /* The blanking writes seed the next frame. Start it before modelling the
+     * line-4 table change. */
+    v9938_frame_start(v);
     v9938_set_frame_time(v, frame_time_for_raster(LINE_ZERO + 4), FRAME_TICKS);
     write_register(v, 5, 0x0F);
     write_register(v, 6, 0x02);
@@ -396,6 +427,8 @@ static void test_blanking_and_tp_split(void)
     v9938_set_frame_time(v, 0, FRAME_TICKS);
     write_register(v, 1, 0x20);
     write_register(v, 8, 0x02);
+    /* The VBlank writes are next-frame state; start that frame to render it. */
+    v9938_frame_start(v);
     render(v, s_img);
     assert(s_img[0] == s_a[1] && s_img[0] != s_a[0]);
     assert(s_img[10 * COLS] == s_a[10 * COLS + 1]);
@@ -431,6 +464,117 @@ static void test_legacy_single_snapshot(void)
     v9938_destroy(vdp);
 }
 
+static void test_legacy_raster_register_split(void)
+{
+    V9938 *v = v9938_create();
+    assert(v);
+    set_legacy_regs(v);
+    memset(v->vram, 0, sizeof v->vram);
+    for (unsigned row = 0; row < 27; row++) {
+        for (unsigned col = 0; col < 32; col++) {
+            v->vram[0x1000 + row * 32 + col] = 1;
+            v->vram[0x1800 + row * 32 + col] = 2;
+        }
+    }
+    for (unsigned i = 0; i < 8; i++) {
+        v->vram[0x0008 + i] = 0x80; /* character 1: left dot */
+        v->vram[0x0010 + i] = 0x01; /* character 2: right dot */
+    }
+    for (unsigned i = 0; i < 32; i++) v->vram[0x2000 + i] = 0xF1;
+
+    set_legacy_regs(v);
+    v9938_frame_start(v);
+    render(v, s_a);
+    write_register(v, 2, 0x06);          /* second name table */
+    v9938_frame_start(v);
+    render(v, s_b);
+    for (unsigned y = 0; y < 192; y += 16)
+        assert(differing_pixels(s_a, s_b, y) > 0);
+
+    set_legacy_regs(v);
+    v9938_frame_start(v);
+    v9938_set_frame_time(v, 0, FRAME_TICKS);
+    write_register(v, 2, 0x04);
+    v9938_set_frame_time(v, frame_time_for_raster(LINE_ZERO + 32), FRAME_TICKS);
+    write_register(v, 2, 0x06);
+    render(v, s_img);
+
+    for (unsigned y = 0; y < 192; y++) {
+        const uint32_t *expect = (y < 32) ? s_a : s_b;
+        for (unsigned x = 0; x < COLS; x++)
+            assert(s_img[y * COLS + x] == expect[y * COLS + x]);
+    }
+    assert(v->lineState[LINE_ZERO + 31].r2 == 0x04);
+    assert(v->lineState[LINE_ZERO + 32].r2 == 0x06);
+    v9938_destroy(v);
+}
+
+static void test_midframe_mode_split(void)
+{
+    V9938 *v = v9938_create();
+    assert(v);
+    setup_screen5(v);
+    v9938_frame_start(v);
+    render(v, s_b);                     /* bitmap reference */
+
+    set_legacy_regs(v);
+    v9938_frame_start(v);
+    render(v, s_a);                     /* legacy reference, same VRAM */
+    for (unsigned y = 0; y < 192; y += 16)
+        assert(differing_pixels(s_a, s_b, y) > 0);
+
+    set_legacy_regs(v);
+    v9938_frame_start(v);
+    v9938_set_frame_time(v, 0, FRAME_TICKS);
+    set_legacy_regs(v);
+    v9938_set_frame_time(v, frame_time_for_raster(LINE_ZERO + 32), FRAME_TICKS);
+    set_screen5_regs(v);
+    render(v, s_img);
+
+    for (unsigned y = 0; y < 192; y++) {
+        const uint32_t *expect = (y < 32) ? s_a : s_b;
+        for (unsigned x = 0; x < COLS; x++)
+            assert(s_img[y * COLS + x] == expect[y * COLS + x]);
+    }
+    v9938_destroy(v);
+}
+
+static void test_midframe_palette_split(void)
+{
+    V9938 *v = v9938_create();
+    assert(v);
+    setup_screen5(v);
+    for (unsigned y = 0; y < 64; y++)
+        for (unsigned x = 0; x < 128; x++)
+            v->vram[0x8000 + y * 128 + x] = 0x11; /* two colour-1 dots */
+
+    write_palette(v, 1, 0, 7, 0);
+    v9938_frame_start(v);
+    render(v, s_a);
+    write_palette(v, 1, 7, 0, 0);
+    v9938_frame_start(v);
+    render(v, s_b);
+    assert(s_a[0] == 0x00FF00u);
+    assert(s_b[0] == 0xFF0000u);
+
+    write_palette(v, 1, 0, 7, 0);
+    v9938_frame_start(v);
+    v9938_set_frame_time(v, 0, FRAME_TICKS);
+    write_palette(v, 1, 0, 7, 0);
+    v9938_set_frame_time(v, frame_time_for_raster(LINE_ZERO + 32), FRAME_TICKS);
+    write_palette(v, 1, 7, 0, 0);
+    render(v, s_img);
+
+    for (unsigned y = 0; y < 64; y++) {
+        const uint32_t *expect = (y < 32) ? s_a : s_b;
+        for (unsigned x = 0; x < COLS; x++)
+            assert(s_img[y * COLS + x] == expect[y * COLS + x]);
+    }
+    assert(v->lineState[LINE_ZERO + 31].palette[1][1] == 7);
+    assert(v->lineState[LINE_ZERO + 32].palette[1][0] == 7);
+    v9938_destroy(v);
+}
+
 int main(void)
 {
     V9938 *vdp = v9938_create();
@@ -449,6 +593,9 @@ int main(void)
     test_sprite_register_split();
     test_blanking_and_tp_split();
     test_legacy_single_snapshot();
+    test_legacy_raster_register_split();
+    test_midframe_mode_split();
+    test_midframe_palette_split();
 
     printf("vdp_raster_split_test: all checks passed\n");
     return 0;

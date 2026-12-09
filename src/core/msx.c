@@ -12,12 +12,16 @@
 
 typedef struct {
     UInt8 keyState[12];
+    UInt8 remoteKeyState[12];
     UInt8 row;
     UInt8 regCHi;
 } MSX_PPI;
 
 static void ppi_init_state(MSX_PPI *ppi) {
-    for (int i = 0; i < 12; i++) ppi->keyState[i] = 0xFF;
+    for (int i = 0; i < 12; i++) {
+        ppi->keyState[i] = 0xFF;
+        ppi->remoteKeyState[i] = 0xFF;
+    }
     ppi->row = 0;
     ppi->regCHi = 0;
 }
@@ -108,6 +112,32 @@ void msx_ppi_set_ec(MSX_Machine *machine, int ecCode, int pressed) {
     }
 }
 
+void msx_ppi_set_remote_ec(MSX_Machine *machine, int ecCode, int pressed) {
+    // The control channel (USB CDC gadget / UART) writes a separate,
+    // active-low keyboard matrix which is ANDed with the physical USB HID
+    // matrix at PPI port B read time. This keeps the two producers
+    // independent: the HID IRQ can never lose a remote key via a concurrent
+    // read-modify-write, and releasing a remote key cannot clear a physical
+    // key that is still held.
+    if (!machine) return;
+    if (machine->machineType == MSX_MACHINE_COLECOVISION) {
+        msx_ppi_set_ec (machine, ecCode, pressed);
+        return;
+    }
+    MSX_PPI *ppi = (MSX_PPI *)machine->ppi;
+    if (!ppi) return;
+    for (unsigned i = 0; i < sizeof(ppiEcMap) / sizeof(ppiEcMap[0]); i++) {
+        if (ppiEcMap[i].ec == ecCode) {
+            if (pressed) {
+                ppi->remoteKeyState[ppiEcMap[i].row] &= (UInt8)(~(1u << ppiEcMap[i].bit));
+            } else {
+                ppi->remoteKeyState[ppiEcMap[i].row] |= (UInt8)(1u << ppiEcMap[i].bit);
+            }
+            return;
+        }
+    }
+}
+
 void msx_coleco_set_keypad(MSX_Machine *machine, int code, int pressed)
 {
     if (!machine || machine->machineType != MSX_MACHINE_COLECOVISION) return;
@@ -119,7 +149,7 @@ static UInt8 ppi_read_b(MSX_Machine *machine) {
     if (!ppi) return 0xFF;
     int row = ppi->row & 0x0F;
     if (row > 11) return 0xFF;
-    return ppi->keyState[row];
+    return (UInt8)(ppi->keyState[row] & ppi->remoteKeyState[row]);
 }
 
 static void ppi_write_clo(MSX_Machine *machine, UInt8 val) {

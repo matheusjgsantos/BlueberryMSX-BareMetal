@@ -24,6 +24,83 @@ from partition 2, and keeps its cartridge/frame dumps off the boot files.
 `BIOS/` must contain the C-BIOS files shipped in the release bundle. `ROMS/` is
 optional; ROM images can also be placed in subdirectories on the data partition.
 
+### Create a bootable SD card from an empty card
+
+This is the tested layout for the Waveshare CM3+ lab board (Pi 3 family). It
+uses an MBR partition table with two FAT32 partitions. **These commands erase
+the selected device**; replace `/dev/sdX` with the card reader device, not the
+Linux host's system disk.
+
+```sh
+lsblk -o NAME,SIZE,TRAN,MODEL,MOUNTPOINTS
+sudo umount /dev/sdX1 /dev/sdX2 2>/dev/null || true
+
+# 512 MiB boot partition, remainder for emulator data
+sudo parted /dev/sdX --script mklabel msdos
+sudo parted /dev/sdX --script mkpart primary fat32 4MiB 516MiB
+sudo parted /dev/sdX --script set 1 boot on
+sudo parted /dev/sdX --script mkpart primary fat32 516MiB 100%
+sudo mkfs.fat -F 32 -n MSXBOOT /dev/sdX1
+sudo mkfs.fat -F 32 -n MSXDATA /dev/sdX2
+
+sudo mkdir -p /mnt/msx-boot /mnt/msx-data
+sudo mount /dev/sdX1 /mnt/msx-boot
+sudo mount /dev/sdX2 /mnt/msx-data
+```
+
+Copy the Pi firmware from the Circle tree, then the emulator payload. The
+current development image is `src/app/msx.img`; `msx-pi3.img` is the name
+selected by `config.txt` for the CM3/Pi 3 family. Keep `msx.img` as the
+compatibility alias.
+
+```sh
+cd /home/opencode/MSX/BlueberryMSX-BareMetal
+CIRCLE=../BlueberryMSX/circle
+
+sudo cp "$CIRCLE"/boot/bootcode.bin "$CIRCLE"/boot/start.elf \
+        "$CIRCLE"/boot/fixup.dat "$CIRCLE"/boot/start4.elf \
+        "$CIRCLE"/boot/fixup4.dat /mnt/msx-boot/
+sudo cp "$CIRCLE"/boot/*.dtb /mnt/msx-boot/
+
+# Boot configuration and current Pi 3-family image
+sudo cp release/v1.0/config.txt /mnt/msx-boot/
+sudo cp src/app/msx.img /mnt/msx-boot/msx-pi3.img
+sudo cp src/app/msx.img /mnt/msx-boot/msx.img
+
+# Development UART/USB-host mode (no physical RPMC bus).
+# For normal MSX cartridge use, copy release/v1.0/msx.ini instead.
+sudo cp tools/hwlab/uart-dev/cmdline.txt /mnt/msx-boot/
+sudo cp tools/hwlab/uart-dev/msx.ini /mnt/msx-data/
+sudo cp -a release/v1.0/BIOS /mnt/msx-data/
+
+sudo sha256sum src/app/msx.img /mnt/msx-boot/msx-pi3.img \
+                /mnt/msx-boot/msx.img
+sync
+sudo umount /mnt/msx-boot /mnt/msx-data
+```
+
+`tools/hwlab/uart-dev/msx.ini` sets `msxbus=off`, `log=uart`, and
+`machine=msx2`; `cmdline.txt` selects USB-host mode. This is the configuration
+that makes the CP2102 UART available to the remote development harness. With
+`msxbus=on`, GPIO14/15 belong to the RPMC bus and the UART must stay disabled.
+
+After booting, the harness provides:
+
+```sh
+tools/hwlab/hwlab serial --seconds 30 --label msx2-boot
+tools/hwlab/hwlab control --port /dev/ttyUSB0 --command PING
+tools/hwlab/hwlab control --port /dev/ttyUSB0 --command STATUS
+tools/hwlab/hwlab control --port /dev/ttyUSB0 --command 'TYPE HELLO'
+tools/hwlab/hwlab shot
+```
+
+For the Waveshare lab, `tools/hwlab/hwlab provision` performs the same
+card-writing operation through rpiboot: connect the normal SLAVE cable, run
+the command, then disconnect SLAVE and power-cycle. It writes the boot files
+and development `msx.ini` and verifies every write by SHA-256. It also accepts
+`--rom FILE` to place a test ROM on the data partition. See
+`tools/hwlab/README.md` and `Docs/REMOTE_LAB_CONTROL.md`.
+
 ### Install the v1.0 release
 
 Start with a card whose first partition has the Raspberry Pi boot firmware for
@@ -52,33 +129,12 @@ sync
 and `msx-pi4.img` on Pi 4 and Pi 400. `msx.img` is a Pi 3 compatibility alias.
 After copying, safely unmount both partitions and boot the Pi.
 
-### Alternative: write prebuilt partition images
+### Legacy `sd_card/` artifacts
 
-The `sd_card/` directory contains prebuilt FAT32 partition images:
-
-- `1st-part.gz` — Boot partition (firmware, `config.txt`, kernel images, DTBs)
-- `2nd-part.gz` — Data partition (`msx.ini`, `BIOS/`, optional content)
-
-These are compressed partition images. **Ignore any other files in `sd_card/`.**
-
-To write them directly to your SD card, identify the correct device and
-partitions (e.g. `/dev/sdX1` for partition 1, `/dev/sdX2` for partition 2).
-Writing to the wrong device will destroy data.
-
-```sh
-# Unmount partitions first
-sudo umount /dev/sdX1 /dev/sdX2
-
-# Write boot partition (1st)
-gunzip -c sd_card/1st-part.gz | sudo dd of=/dev/sdX1 bs=4M status=progress conv=fsync
-
-# Write data partition (2nd)
-gunzip -c sd_card/2nd-part.gz | sudo dd of=/dev/sdX2 bs=4M status=progress conv=fsync
-
-sync
-```
-
-After writing, safely unmount both partitions and boot the Pi.
+The `sd_card/*.gz` files are leftovers from an older workflow. They are not
+validated as mountable FAT32 partition images and are not used by the current
+build; do not write them to a card. Use the explicit procedure above or
+`hwlab provision`.
 
 ## Build both Pi targets
 

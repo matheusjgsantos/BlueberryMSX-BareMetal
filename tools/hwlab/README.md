@@ -74,6 +74,49 @@ Two capture gotchas (verified 2026-12-08):
   `boot.log` on the data partition (read back through rpiboot), not on the
   CP2102.
 
+## SLAVE/rpiboot provisioning for the UART development loop
+
+A normal SLAVE cable forces the CM PoE board into its boot-ROM download mode,
+so it cannot be used for runtime control. It is still the fastest way to
+provision the card without removing it:
+
+```bash
+# Board powered with the normal SLAVE cable connected (BCM2710 Boot).
+tools/hwlab/hwlab provision
+# Then disconnect SLAVE and power-cycle into the emulator.
+tools/hwlab/hwlab serial --seconds 30 --label msx2-boot
+tools/hwlab/hwlab control --port /dev/ttyUSB0 --command PING
+tools/hwlab/hwlab shot
+```
+
+`provision` uses rpiboot mass storage and writes:
+
+- boot: `msx.img`, `msx-pi3.img`, `config.txt`, `cmdline.txt`
+- data: `msx.ini` from `tools/hwlab/uart-dev/`
+
+Every write is read back and SHA-256 verified. This is an **explicit
+provisioning** operation; ordinary `hwlab deploy` remains boot-partition-only.
+The development config sets `msxbus=off`, `log=uart`, and `machine=msx2`, so
+the CP2102 carries logs and the line-oriented control protocol. With the bus
+enabled the UART is unavailable and runtime control must use another path.
+
+## UART development loop (no SLAVE cable)
+
+After provisioning and a normal boot with SLAVE disconnected:
+
+```bash
+tools/hwlab/hwlab serial --seconds 30 --label msx2-boot
+tools/hwlab/hwlab control --port /dev/ttyUSB0 --command PING
+tools/hwlab/hwlab control --port /dev/ttyUSB0 --command STATUS
+tools/hwlab/hwlab control --port /dev/ttyUSB0 --command 'KEY SPACE'
+tools/hwlab/hwlab control --port /dev/ttyUSB0 --command 'UI F10'
+tools/hwlab/hwlab shot
+```
+
+`control` skips interleaved log lines and returns the first `+` or `-ERR`
+protocol response. `UI F10`/`SHOT` queue the normal capture action; capture
+files go to the data partition's configured `capture.dir`.
+
 ## Deployment paths
 
 Two ways to get a built image onto the board:

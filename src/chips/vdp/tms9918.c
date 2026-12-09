@@ -24,6 +24,9 @@ static const uint32_t k_msx_palette[16] = {
     0xFFFFFFu, /* 15 white */
 };
 
+#define TMS_PAL(vdp) ((vdp)->render_palette ? (vdp)->render_palette \
+			      : k_msx_palette)
+
 TMS9918* tms9918_create(void) {
     TMS9918 *vdp = (TMS9918*)malloc(sizeof(TMS9918));
     if (!vdp) return NULL;
@@ -44,6 +47,9 @@ TMS9918* tms9918_create(void) {
     vdp->irq = 0;
     vdp->status = 0;
     vdp->fifth_sprite = -1;
+    vdp->render_y0 = 0;
+    vdp->render_y1 = 192;
+    vdp->render_palette = NULL;
 
     return vdp;
 }
@@ -169,21 +175,24 @@ void tms9918_gen_sync_irq(TMS9918 *vdp) {
 
 static void render_text(const TMS9918 *vdp, uint32_t *out, int pitch,
                         UInt32 name_ba, UInt32 pat_ba,
-                        int cols, int gpx, int fg, int bg) {
+                        int cols, int gpx, int fg, int bg,
+                        int y0, int y1) {
     const UInt32 mask = vdp->vram_size - 1;
     const int rows = 24;
-    for (int row = 0; row < rows; row++) {
+    for (int row = y0 >> 3; row < rows && row < ((y1 + 7) >> 3); row++) {
         for (int col = 0; col < cols; col++) {
             /* Text-mode glyphs come from the fixed TMS9918A ROM font, not VRAM. */
             UInt8 ch = vdp->vram[(name_ba + (UInt32)(row * cols + col)) & mask];
             for (int py = 0; py < 8; py++) {
+                int y = row * 8 + py;
+                if (y < y0 || y >= y1) continue;
                 UInt8 byte = vdp->extended_vram
                     ? vdp->vram[(pat_ba + ch * 8u + (unsigned)py) & mask]
                     : k_msx_font[ch * 8 + py];
-                uint32_t *line = out + (row * 8 + py) * pitch;
+                uint32_t *line = out + y * pitch;
                 for (int px = 0; px < gpx; px++) {
                     int c = (byte & (0x80u >> px)) ? fg : bg;
-                    line[col * gpx + px] = k_msx_palette[c & 0x0F];
+                    line[col * gpx + px] = TMS_PAL(vdp)[c & 0x0F];
                 }
             }
         }
@@ -192,10 +201,10 @@ static void render_text(const TMS9918 *vdp, uint32_t *out, int pitch,
 
 static void render_graphics1(const TMS9918 *vdp, uint32_t *out, int pitch,
                              UInt32 name_ba, UInt32 pat_ba, UInt32 col_ba,
-                             int backdrop) {
+                             int backdrop, int y0, int y1) {
     const int cols = 32, rows = 24;
     const UInt32 mask = vdp->vram_size - 1;
-    for (int row = 0; row < rows; row++) {
+    for (int row = y0 >> 3; row < rows && row < ((y1 + 7) >> 3); row++) {
         for (int col = 0; col < cols; col++) {
             UInt8 ch = vdp->vram[(name_ba + (UInt16)(row * cols + col)) & mask];
             /* Graphics1 color table: one byte per 8 chars, high nibble = fg. */
@@ -205,11 +214,13 @@ static void render_graphics1(const TMS9918 *vdp, uint32_t *out, int pitch,
             if (fg == 0) fg = backdrop;   /* transparent -> backdrop */
             if (bg == 0) bg = backdrop;
             for (int py = 0; py < 8; py++) {
+                int y = row * 8 + py;
+                if (y < y0 || y >= y1) continue;
                 UInt8 byte = vdp->vram[(pat_ba + (UInt16)(ch * 8 + py)) & mask];
-                uint32_t *line = out + (row * 8 + py) * pitch;
+                uint32_t *line = out + y * pitch;
                 for (int px = 0; px < 8; px++) {
                     int c = (byte & (0x80u >> px)) ? fg : bg;
-                    line[col * 8 + px] = k_msx_palette[c & 0x0F];
+                    line[col * 8 + px] = TMS_PAL(vdp)[c & 0x0F];
                 }
             }
         }
@@ -217,7 +228,8 @@ static void render_graphics1(const TMS9918 *vdp, uint32_t *out, int pitch,
 }
 
 static void render_graphics2(const TMS9918 *vdp, uint32_t *out, int pitch,
-                             UInt32 name_ba, int backdrop, int reg3, int reg4) {
+                             UInt32 name_ba, int backdrop, int reg3,
+                             int reg4, int y0, int y1) {
     const int cols = 32, rows = 24;
     const UInt32 mask = vdp->vram_size - 1;
     /* GRAPHICS 2 window decode, following openMSX VDP::updateColorBase /
@@ -234,7 +246,7 @@ static void render_graphics2(const TMS9918 *vdp, uint32_t *out, int pitch,
     const UInt32 pat_eff = vdp->extended_vram
         ? (((UInt32)reg4 << 11) | 0x7FF) & mask
         : ((((UInt32)reg4 << 11) | (((UInt32)reg3 & 0x1F) << 6) | 0x003F) & mask);
-    for (int row = 0; row < rows; row++) {
+    for (int row = y0 >> 3; row < rows && row < ((y1 + 7) >> 3); row++) {
         for (int col = 0; col < cols; col++) {
             /* openMSX renderGraphic2 (CharacterConverter.cc):
              *   quarter8 = (((line / 8) * 32) & ~0xFF) * 8   -> (row / 8) << 11
@@ -244,6 +256,8 @@ static void render_graphics2(const TMS9918 *vdp, uint32_t *out, int pitch,
              * the three row-groups live in separate 0x800 regions. */
             UInt32 ch = vdp->vram[(name_ba + (UInt32)(row * cols + col)) & mask];
             for (int py = 0; py < 8; py++) {
+                int y = row * 8 + py;
+                if (y < y0 || y >= y1) continue;
                 UInt32 off = (((UInt32)(row >> 3) << 11) + ch * 8 + (unsigned)py);
                 UInt32 tableMask = vdp->extended_vram ? 0x1E000 : 0xE000;
                 UInt8 byte = vdp->vram[((pat_eff & tableMask) | (pat_eff & off)) & mask];
@@ -252,10 +266,10 @@ static void render_graphics2(const TMS9918 *vdp, uint32_t *out, int pitch,
                 int bg = color & 0x0F;          /* low nibble = 0 pixels */
                 if (fg == 0) fg = backdrop;
                 if (bg == 0) bg = backdrop;
-                uint32_t *line = out + (row * 8 + py) * pitch;
+                uint32_t *line = out + y * pitch;
                 for (int px = 0; px < 8; px++) {
                     int c = (byte & (0x80u >> px)) ? fg : bg;
-                    line[col * 8 + px] = k_msx_palette[c & 0x0F];
+                    line[col * 8 + px] = TMS_PAL(vdp)[c & 0x0F];
                 }
             }
         }
@@ -263,9 +277,10 @@ static void render_graphics2(const TMS9918 *vdp, uint32_t *out, int pitch,
 }
 
 static void render_multicolor(const TMS9918 *vdp, uint32_t *out, int pitch,
-                              UInt32 name_ba, UInt32 pat_ba, int backdrop) {
+                              UInt32 name_ba, UInt32 pat_ba, int backdrop,
+                              int y0, int y1) {
     const UInt32 mask = vdp->vram_size - 1;
-    for (int line = 0; line < 192; line++) {
+    for (int line = y0; line < y1; line++) {
         uint32_t *dst = out + line * pitch;
         int nameRow = line / 8;
         int patRow = (line / 4) & 7;
@@ -277,8 +292,8 @@ static void render_multicolor(const TMS9918 *vdp, uint32_t *out, int pitch,
             if (cl == 0) cl = backdrop;
             if (cr == 0) cr = backdrop;
             int sx = (col / 2) * 8;
-            for (int k = 0; k < 4; k++) dst[sx + k] = k_msx_palette[cl];
-            for (int k = 4; k < 8; k++) dst[sx + k] = k_msx_palette[cr];
+            for (int k = 0; k < 4; k++) dst[sx + k] = TMS_PAL(vdp)[cl];
+            for (int k = 4; k < 8; k++) dst[sx + k] = TMS_PAL(vdp)[cr];
         }
     }
 }
@@ -344,7 +359,7 @@ static void render_sprites(TMS9918 *vdp, uint32_t *out, int pitch_px) {
     vdp->fifth_sprite = -1;
     int collision = 0;
 
-    for (int line = 0; line < 192; line++) {
+    for (int line = vdp->render_y0; line < vdp->render_y1; line++) {
         uint32_t *dst = out + line * pitch_px;
         /* Pixels already taken by a sprite on this line, for the collision
          * flag. openMSX compares every sprite pair and ignores off-screen
@@ -424,7 +439,7 @@ static void render_sprites(TMS9918 *vdp, uint32_t *out, int pitch_px) {
                 /* Color 0 is transparent in sprite mode 1, but on MSX1 it
                  * still takes part in collision detection
                  * (openMSX VDP::canSpriteColor0Collide: isMSX1VDP() true). */
-                if (color) dst[px] = k_msx_palette[color];
+                if (color) dst[px] = TMS_PAL(vdp)[color];
             }
         }
     }
@@ -441,9 +456,15 @@ static void render_sprites(TMS9918 *vdp, uint32_t *out, int pitch_px) {
     vdp->status = status;
 }
 
-void tms9918_render(TMS9918 *vdp, uint32_t *out, int pitch) {
+static void tms9918_render_region(TMS9918 *vdp, uint32_t *out, int pitch,
+                                  int y0, int y1,
+                                  const uint32_t *palette) {
     int pitch_px = pitch / 4;
-    if (pitch_px < 256) return;
+    if (pitch_px < 256 || y0 < 0 || y1 <= y0) return;
+    if (y1 > 192) y1 = 192;
+    vdp->render_y0 = y0;
+    vdp->render_y1 = y1;
+    vdp->render_palette = palette;
 
     /* R7 color bits: high nibble = foreground (text color), low nibble =
      * background (backdrop).  In graphics modes the per-character colors come
@@ -479,18 +500,33 @@ void tms9918_render(TMS9918 *vdp, uint32_t *out, int pitch) {
     if (is_text) {
         int fg = (vdp->reg[7] >> 4) & 0x0F;
         if (r0 & 0x04)
-            render_text(vdp, out, pitch_px, name_ba, pat_ba, 80, 3, fg, bg);
+            render_text(vdp, out, pitch_px, name_ba, pat_ba, 80, 3,
+                        fg, bg, y0, y1);
         else
-            render_text(vdp, out, pitch_px, name_ba, pat_ba, 40, 6, fg, bg);
+            render_text(vdp, out, pitch_px, name_ba, pat_ba, 40, 6,
+                        fg, bg, y0, y1);
     } else if (r1 & 0x08) {
-        render_multicolor(vdp, out, pitch_px, name_ba, pat_ba, bg);
+        render_multicolor(vdp, out, pitch_px, name_ba, pat_ba, bg, y0, y1);
     } else if (r0 & 0x02) {
         render_graphics2(vdp, out, pitch_px, name_ba, bg,
-                         vdp->reg[3], vdp->reg[4]);
+                         vdp->reg[3], vdp->reg[4], y0, y1);
     } else {
-        render_graphics1(vdp, out, pitch_px, name_ba, pat_ba, col_ba, bg);
+        render_graphics1(vdp, out, pitch_px, name_ba, pat_ba, col_ba,
+                         bg, y0, y1);
     }
 
     /* Sprites are drawn on top of the background. */
     render_sprites(vdp, out, pitch_px);
+}
+
+void tms9918_render(TMS9918 *vdp, uint32_t *out, int pitch)
+{
+    tms9918_render_region(vdp, out, pitch, 0, 192, k_msx_palette);
+}
+
+void tms9918_render_line(TMS9918 *vdp, uint32_t *out, int pitch,
+                         unsigned y, const uint32_t *palette)
+{
+    if (!vdp || y >= 192) return;
+    tms9918_render_region(vdp, out, pitch, (int)y, (int)y + 1, palette);
 }

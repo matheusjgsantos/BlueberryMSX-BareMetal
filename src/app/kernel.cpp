@@ -708,6 +708,20 @@ CKernel::CKernel (void):
 	m_sBrowserReqDir[0] = '\0';
 
 	UiQueue_Init (&m_UiQueue);
+	UiQueue_Init (&m_RemoteUiQueue);
+	ControlParser_Init (&m_CtrlParser);
+	m_pUsbGadget = nullptr;
+	m_pCtrlSerial = nullptr;
+	m_bBoardReboot = FALSE;
+	memset (m_aCtrlHolds, 0, sizeof (m_aCtrlHolds));
+	m_sCtrlType[0] = '\0';
+	m_nCtrlTypeLen = 0;
+	m_nCtrlTypePos = 0;
+	m_nCtrlTypeNextUs = 0;
+	m_nCtrlTypeEc = MSX_EC_NONE;
+	m_bCtrlTypeShift = FALSE;
+	m_bCtrlTypePressed = FALSE;
+	memset (m_aCtrlKeyDown, 0, sizeof (m_aCtrlKeyDown));
 
 	// Key tracking tables: no key is held at boot.
 	HidKeyDiff_Init (&m_HidDiff);
@@ -786,30 +800,52 @@ boolean CKernel::Initialize (void)
 		}
 	}
 
-	// USB host controller - lazy init after timer/interrupt ready
+	// USB: host controller (keyboard) or device controller (CDC gadget on
+	// the SLAVE port). The choice comes from cmdline.txt (usbmode=gadget)
+	// because CKernelOptions is parsed before this runs and Circle's USB
+	// host and gadget drivers cannot own the single OTG core at once.
 	if (bOK)
 	{
-		WriteLog ("App", "Stage 4a: Creating USB controller");
-		m_pUSBController = new CUSBHCIDevice(&m_Interrupt, &m_Timer, TRUE);
-		WriteLog ("App", "Stage 4b: USB controller created");
-		if (m_pUSBController != nullptr)
+		const char *pUsbMode = m_Options.GetAppOptionString ("usbmode", "host");
+		if (pUsbMode != 0 && strcmp (pUsbMode, "gadget") == 0)
 		{
-			WriteLog ("App", "Stage 4c: Initializing USB controller");
-			// Scan devices disabled: enumeration of the CH340 USB-serial console
-			// adapter deadlocks in a blocking transfer (no IRQ for interrupt IN
-			// endpoints). Devices are discovered later via UpdatePlugAndPlay().
-			if (m_pUSBController->Initialize (FALSE))
+			WriteLog ("App", "Stage 4a: Creating USB CDC gadget");
+			// 0x1d6b/0x0104 is the standard Linux Foundation CDC-ACM
+			// gadget ID; the host binds cdc_acm and exposes /dev/ttyACM0.
+			m_pUsbGadget = new CUSBCDCGadget (&m_Interrupt, 0x1D6B, 0x0104);
+			if (m_pUsbGadget != nullptr && m_pUsbGadget->Initialize ())
 			{
-				WriteLog ("App", "Stage 4: USB Initialized");
+				WriteLog ("App", "Stage 4: USB CDC gadget initialized (SLAVE)");
 			}
 			else
 			{
-				WriteLog ("App", "Stage 4: USB Initialize failed");
+				WriteLog ("App", "Stage 4: USB CDC gadget init failed");
 			}
 		}
 		else
 		{
-			WriteLog ("App", "Stage 4: USB controller alloc failed");
+			WriteLog ("App", "Stage 4a: Creating USB controller");
+			m_pUSBController = new CUSBHCIDevice(&m_Interrupt, &m_Timer, TRUE);
+			WriteLog ("App", "Stage 4b: USB controller created");
+			if (m_pUSBController != nullptr)
+			{
+				WriteLog ("App", "Stage 4c: Initializing USB controller");
+				// Scan devices disabled: enumeration of the CH340 USB-serial console
+				// adapter deadlocks in a blocking transfer (no IRQ for interrupt IN
+				// endpoints). Devices are discovered later via UpdatePlugAndPlay().
+				if (m_pUSBController->Initialize (FALSE))
+				{
+					WriteLog ("App", "Stage 4: USB Initialized");
+				}
+				else
+				{
+					WriteLog ("App", "Stage 4: USB Initialize failed");
+				}
+			}
+			else
+			{
+				WriteLog ("App", "Stage 4: USB controller alloc failed");
+			}
 		}
 	}
 	else
@@ -985,6 +1021,13 @@ TShutdownMode CKernel::Run (void)
 			LogLine ("ROM: load failed; booting without a cartridge");
 		}
 	}
+	else if (m_nCurrentCart == CartSlots)
+	{
+		// The SLOTS entry means physical cartridges only when the RPMC bus
+		// is enabled; with msxbus=off it must boot the machine with no cart,
+		// not the embedded diagnostic ROM.
+		LogLine ("CART: no physical cartridge (msxbus off)");
+	}
 	else
 	{
 		msx_load_cart (m_pMachine, m_nCurrentCart);
@@ -1032,7 +1075,14 @@ TShutdownMode CKernel::Run (void)
 		}
 	}
 
-	LogLine (m_pKeyboard != 0 ? "USB keyboard ready" : "USB keyboard not found");
+	if (m_pUsbGadget != 0)
+	{
+		LogLine ("USB: CDC gadget control channel on SLAVE");
+	}
+	else
+	{
+		LogLine (m_pKeyboard != 0 ? "USB keyboard ready" : "USB keyboard not found");
+	}
 
 	WriteLog ("App", "Stage 13: Creating MSX task");
 	m_pMsxTask = new CMsxTask (this);
@@ -1071,6 +1121,16 @@ TShutdownMode CKernel::Run (void)
 		if (TakeLogFlushRequest ())
 		{
 			FlushFileLog ();
+		}
+
+		// Remote control channel (USB CDC gadget, or the UART when it is
+		// free). Non-blocking; also releases timed key holds and TYPE keys.
+		PollControl ();
+		if (m_bBoardReboot)
+		{
+			LogLine ("CTRL: board reboot requested");
+			FlushFileLog ();
+			return ShutdownReboot;
 		}
 
 		// File-browser listing request from core 1 (overlay). The
@@ -1392,6 +1452,12 @@ void CKernel::DoReset (void)
 			LogLine ("ROM: load failed; booting without a cartridge");
 		}
 	}
+	else if (m_nCurrentCart == CartSlots)
+	{
+		// msxbus off: leave the slot empty rather than loading the embedded
+		// diagnostic cart. C-BIOS then starts its normal BASIC/firmware.
+		LogLine ("CART: no physical cartridge (msxbus off)");
+	}
 	else
 	{
 		msx_load_cart (m_pMachine, m_nCurrentCart);
@@ -1466,12 +1532,14 @@ void CKernel::PushUiKey (unsigned nKey)
 	UiQueue_Push (&m_UiQueue, (unsigned char) nKey);
 }
 
-// Consumer side: runs in the MSX task. Returns UiKeyNone when the queue is
-// empty.
+// Consumer side: runs in the MSX task. Returns UiKeyNone when both queues
+// are empty. The remote queue is fed by the core 0 control parser, so it is
+// a separate single-producer queue and cannot race the USB IRQ's queue.
 int CKernel::PopUiKey (void)
 {
 	unsigned char ucKey = 0;
-	if (!UiQueue_Pop (&m_UiQueue, &ucKey))
+	if (!UiQueue_Pop (&m_UiQueue, &ucKey) &&
+	    !UiQueue_Pop (&m_RemoteUiQueue, &ucKey))
 	{
 		return UiKeyNone;
 	}
@@ -1479,6 +1547,478 @@ int CKernel::PopUiKey (void)
 	m_nUiEvents++;
 
 	return (int) ucKey;
+}
+
+void CKernel::PushRemoteUiKey (unsigned nKey)
+{
+	UiQueue_Push (&m_RemoteUiQueue, (unsigned char) nKey);
+}
+
+void CKernel::ControlLineHandler (const char *pLine, void *pArg)
+{
+	((CKernel *) pArg)->HandleControlLine (pLine);
+}
+
+void CKernel::CtrlReply (const char *pText)
+{
+	if (pText == 0)
+	{
+		return;
+	}
+
+	// Replies are short (<= ~200 bytes); the CDC IN queue is 8 KiB and the
+	// write handler enqueues all of it. With no gadget the development
+	// channel is the CP2102 UART (only usable when msxbus=off).
+	if (m_pCtrlSerial != 0)
+	{
+		m_pCtrlSerial->Write (pText, strlen (pText));
+		m_pCtrlSerial->Write ("\r\n", 2);
+	}
+	else if (IsUartControlAvailable ())
+	{
+		// Build the whole reply before taking the log lock so a concurrent
+		// logger line cannot be inserted between the text and its newline.
+		char sReply[256];
+		int nLen = snprintf (sReply, sizeof sReply, "%s\r\n", pText);
+		if (nLen < 0) return;
+		if ((unsigned) nLen >= sizeof sReply) nLen = sizeof sReply - 1;
+		m_LogLock.Acquire ();
+		m_Serial.Write (sReply, (unsigned) nLen);
+		m_LogLock.Release ();
+	}
+}
+
+void CKernel::CtrlReleaseKey (int ec)
+{
+	if (ec == MSX_EC_NONE)
+	{
+		return;
+	}
+
+	if (m_pMachine != 0)
+	{
+		msx_ppi_set_remote_ec (m_pMachine, ec, 0);
+	}
+	if (ec >= 0 && ec < (int) sizeof (m_aCtrlKeyDown))
+	{
+		m_aCtrlKeyDown[ec] = 0;
+	}
+
+	for (unsigned i = 0; i < sizeof (m_aCtrlHolds) / sizeof (m_aCtrlHolds[0]); i++)
+	{
+		if (m_aCtrlHolds[i].ec == ec)
+		{
+			m_aCtrlHolds[i].ec = MSX_EC_NONE;
+		}
+	}
+}
+
+void CKernel::CtrlStopType (void)
+{
+	if (m_bCtrlTypePressed)
+	{
+		CtrlReleaseKey (m_nCtrlTypeEc);
+		if (m_bCtrlTypeShift)
+		{
+			CtrlReleaseKey (MSX_EC_LSHIFT);
+		}
+	}
+
+	m_bCtrlTypePressed = FALSE;
+	m_bCtrlTypeShift = FALSE;
+	m_nCtrlTypeEc = MSX_EC_NONE;
+	m_nCtrlTypeLen = 0;
+	m_nCtrlTypePos = 0;
+	m_nCtrlTypeNextUs = 0;
+}
+
+static boolean ctrl_streqi (const char *pA, const char *pB)
+{
+	if (pA == 0 || pB == 0)
+	{
+		return FALSE;
+	}
+	return strcasecmp (pA, pB) == 0;
+}
+
+// Split "name rest" at the first run of blanks. name is always non-null;
+// *pRest is null when there is no second token.
+static void ctrl_split (char *pLine, char **ppRest)
+{
+	*ppRest = 0;
+	if (pLine == 0)
+	{
+		return;
+	}
+	while (*pLine != '\0' && *pLine != ' ' && *pLine != '\t')
+	{
+		pLine++;
+	}
+	if (*pLine == '\0')
+	{
+		return;
+	}
+	*pLine++ = '\0';
+	while (*pLine == ' ' || *pLine == '\t')
+	{
+		pLine++;
+	}
+	*ppRest = pLine;
+}
+
+void CKernel::HandleControlLine (const char *pLine)
+{
+	char sLine[CONTROL_LINE_MAX];
+	strncpy (sLine, pLine, sizeof (sLine) - 1);
+	sLine[sizeof (sLine) - 1] = '\0';
+
+	char *pCmd = sLine;
+	char *pArg = 0;
+	ctrl_split (pCmd, &pArg);
+	if (*pCmd == '\0')
+	{
+		return;
+	}
+
+	if (ctrl_streqi (pCmd, "PING"))
+	{
+		CtrlReply ("+PONG blueberrymsx");
+	}
+	else if (ctrl_streqi (pCmd, "STATUS"))
+	{
+		char sBuf[192];
+		unsigned nPC = m_pMachine != 0 && m_pMachine->cpu != 0
+			? (unsigned) msx_cpu_get_pc (m_pMachine->cpu) : 0;
+		snprintf (sBuf, sizeof sBuf,
+			  "+STATUS frames=%llu paused=%d menu=%d machine=%d cart=%s pc=%04X",
+			  m_nFrames, m_bPaused ? 1 : 0, m_bOverlayOpen ? 1 : 0,
+			  m_Config.nMachine, GetCartName (m_nCurrentCart), nPC);
+		CtrlReply (sBuf);
+	}
+	else if (ctrl_streqi (pCmd, "KEY"))
+	{
+		char *pAction = 0;
+		ctrl_split (pArg, &pAction);
+		int ec = ControlKey_FromName (pArg != 0 ? pArg : "");
+		if (ec < 0)
+		{
+			CtrlReply ("-ERR unknown key");
+			return;
+		}
+
+		boolean bDown = TRUE;
+		boolean bUp = TRUE;
+		if (ctrl_streqi (pAction, "down"))
+		{
+			bUp = FALSE;
+		}
+		else if (ctrl_streqi (pAction, "up"))
+		{
+			bDown = FALSE;
+		}
+
+		if (bUp && !bDown)
+		{
+			CtrlReleaseKey (ec);
+			CtrlReply ("+OK");
+			return;
+		}
+
+		if (bDown)
+		{
+			CtrlReleaseKey (ec);	// cancel an older hold of this key
+			if (m_pMachine != 0)
+			{
+				msx_ppi_set_remote_ec (m_pMachine, ec, 1);
+			}
+			if (ec >= 0 && ec < (int) sizeof (m_aCtrlKeyDown))
+			{
+				m_aCtrlKeyDown[ec] = 1;
+			}
+		}
+		if (bUp)
+		{
+			// tap: hold for 40 ms so the MSX BIOS sees it on a scan.
+			unsigned nNow = CTimer::GetClockTicks ();
+			boolean bQueued = FALSE;
+			for (unsigned i = 0; i < sizeof (m_aCtrlHolds) / sizeof (m_aCtrlHolds[0]); i++)
+			{
+				if (m_aCtrlHolds[i].ec == MSX_EC_NONE)
+				{
+					m_aCtrlHolds[i].ec = ec;
+					m_aCtrlHolds[i].nReleaseUs = nNow + 40000;
+					bQueued = TRUE;
+					break;
+				}
+			}
+			if (!bQueued)
+			{
+				CtrlReleaseKey (ec);
+				CtrlReply ("-ERR hold table full");
+				return;
+			}
+		}
+		CtrlReply ("+OK");
+	}
+	else if (ctrl_streqi (pCmd, "HOLD"))
+	{
+		char *pMs = 0;
+		ctrl_split (pArg, &pMs);
+		int ec = ControlKey_FromName (pArg != 0 ? pArg : "");
+		if (ec < 0 || pMs == 0)
+		{
+			CtrlReply ("-ERR HOLD <key> <ms>");
+			return;
+		}
+		unsigned nMs = (unsigned) atoi (pMs);
+		if (nMs < 1) nMs = 1;
+		if (nMs > 60000) nMs = 60000;
+
+		CtrlReleaseKey (ec);
+		if (m_pMachine != 0)
+		{
+			msx_ppi_set_remote_ec (m_pMachine, ec, 1);
+		}
+		if (ec >= 0 && ec < (int) sizeof (m_aCtrlKeyDown))
+		{
+			m_aCtrlKeyDown[ec] = 1;
+		}
+
+		unsigned nNow = CTimer::GetClockTicks ();
+		boolean bQueued = FALSE;
+		for (unsigned i = 0; i < sizeof (m_aCtrlHolds) / sizeof (m_aCtrlHolds[0]); i++)
+		{
+			if (m_aCtrlHolds[i].ec == MSX_EC_NONE)
+			{
+				m_aCtrlHolds[i].ec = ec;
+				m_aCtrlHolds[i].nReleaseUs = nNow + nMs * 1000;
+				bQueued = TRUE;
+				break;
+			}
+		}
+		CtrlReply (bQueued ? "+OK" : "-ERR hold table full");
+	}
+	else if (ctrl_streqi (pCmd, "RELEASE"))
+	{
+		if (ctrl_streqi (pArg, "ALL"))
+		{
+			for (unsigned ec = 1; ec < sizeof (m_aCtrlKeyDown); ec++)
+			{
+				if (m_aCtrlKeyDown[ec])
+				{
+					CtrlReleaseKey ((int) ec);
+				}
+			}
+			CtrlStopType ();
+			CtrlReply ("+OK");
+		}
+		else
+		{
+			int ec = ControlKey_FromName (pArg != 0 ? pArg : "");
+			if (ec < 0)
+			{
+				CtrlReply ("-ERR unknown key");
+				return;
+			}
+			CtrlReleaseKey (ec);
+			CtrlReply ("+OK");
+		}
+	}
+	else if (ctrl_streqi (pCmd, "TYPE"))
+	{
+		if (pArg == 0)
+		{
+			CtrlReply ("-ERR TYPE <text>");
+			return;
+		}
+		CtrlStopType ();
+		strncpy (m_sCtrlType, pArg, sizeof (m_sCtrlType) - 1);
+		m_sCtrlType[sizeof (m_sCtrlType) - 1] = '\0';
+		m_nCtrlTypeLen = (unsigned) strlen (m_sCtrlType);
+		m_nCtrlTypeNextUs = 0;
+		CtrlReply ("+OK");
+	}
+	else if (ctrl_streqi (pCmd, "ROM"))
+	{
+		if (pArg == 0 || pArg[0] == '\0')
+		{
+			CtrlReply ("-ERR ROM <data-partition path>");
+			return;
+		}
+		SetRomPath (pArg);
+		SetCurrentCart (CartRomFile);
+		RequestReset ();
+		CtrlReply ("+OK loading ROM");
+	}
+	else if (ctrl_streqi (pCmd, "UI") || ctrl_streqi (pCmd, "SHOT") || ctrl_streqi (pCmd, "MENU"))
+	{
+		int nKey = -1;
+		if (ctrl_streqi (pCmd, "SHOT"))
+		{
+			nKey = UiKeyF10;
+		}
+		else if (ctrl_streqi (pCmd, "MENU"))
+		{
+			nKey = UiKeyF11;
+		}
+		else if (ctrl_streqi (pArg, "f10")) nKey = UiKeyF10;
+		else if (ctrl_streqi (pArg, "f11")) nKey = UiKeyF11;
+		else if (ctrl_streqi (pArg, "f12")) nKey = UiKeyF12;
+		else if (ctrl_streqi (pArg, "up")) nKey = UiKeyUp;
+		else if (ctrl_streqi (pArg, "down")) nKey = UiKeyDown;
+		else if (ctrl_streqi (pArg, "enter")) nKey = UiKeyEnter;
+		else if (ctrl_streqi (pArg, "esc")) nKey = UiKeyEsc;
+
+		if (nKey < 0)
+		{
+			CtrlReply ("-ERR UI f10|f11|f12|up|down|enter|esc");
+			return;
+		}
+		PushRemoteUiKey ((unsigned) nKey);
+		CtrlReply ("+OK");
+	}
+	else if (ctrl_streqi (pCmd, "RESET"))
+	{
+		RequestReset ();
+		CtrlReply ("+OK");
+	}
+	else if (ctrl_streqi (pCmd, "PAUSE"))
+	{
+		SetPaused (TRUE);
+		CtrlReply ("+OK");
+	}
+	else if (ctrl_streqi (pCmd, "RESUME"))
+	{
+		SetPaused (FALSE);
+		CtrlReply ("+OK");
+	}
+	else if (ctrl_streqi (pCmd, "REBOOT"))
+	{
+		CtrlReply ("+OK rebooting");
+		m_bBoardReboot = TRUE;
+	}
+	else if (ctrl_streqi (pCmd, "HELP"))
+	{
+		CtrlReply ("+PING STATUS KEY HOLD RELEASE TYPE ROM UI SHOT MENU RESET PAUSE RESUME REBOOT HELP");
+	}
+	else
+	{
+		CtrlReply ("-ERR unknown command");
+	}
+}
+
+void CKernel::ServiceControlTimers (void)
+{
+	unsigned nNow = CTimer::GetClockTicks ();
+
+	for (unsigned i = 0; i < sizeof (m_aCtrlHolds) / sizeof (m_aCtrlHolds[0]); i++)
+	{
+		if (m_aCtrlHolds[i].ec != MSX_EC_NONE &&
+		    (int) (nNow - m_aCtrlHolds[i].nReleaseUs) >= 0)
+		{
+			CtrlReleaseKey (m_aCtrlHolds[i].ec);
+		}
+	}
+
+	if (m_nCtrlTypeLen == 0 ||
+	    (int) (nNow - m_nCtrlTypeNextUs) < 0)
+	{
+		return;
+	}
+
+	if (m_bCtrlTypePressed)
+	{
+		CtrlReleaseKey (m_nCtrlTypeEc);
+		if (m_bCtrlTypeShift)
+		{
+			CtrlReleaseKey (MSX_EC_LSHIFT);
+			m_bCtrlTypeShift = FALSE;
+		}
+		m_bCtrlTypePressed = FALSE;
+		m_nCtrlTypeNextUs = nNow + 20000;	// inter-key gap
+		return;
+	}
+
+	// Press the next typable character. Characters with no MSX equivalent
+	// are skipped.
+	while (m_nCtrlTypePos < m_nCtrlTypeLen)
+	{
+		unsigned char ch = (unsigned char) m_sCtrlType[m_nCtrlTypePos++];
+		int nShift = 0;
+		int ec = ControlKey_FromAscii (ch, &nShift);
+		if (ec < 0)
+		{
+			continue;
+		}
+		if (nShift)
+		{
+			if (m_pMachine != 0)
+			{
+				msx_ppi_set_remote_ec (m_pMachine, MSX_EC_LSHIFT, 1);
+			}
+			m_bCtrlTypeShift = TRUE;
+		}
+		if (m_pMachine != 0)
+		{
+			msx_ppi_set_remote_ec (m_pMachine, ec, 1);
+		}
+		m_nCtrlTypeEc = ec;
+		m_bCtrlTypePressed = TRUE;
+		m_nCtrlTypeNextUs = nNow + 40000;
+		return;
+	}
+
+	// Nothing left to press and the last key was already released.
+	m_nCtrlTypeLen = 0;
+}
+
+void CKernel::PollControl (void)
+{
+	ServiceControlTimers ();
+
+	if (m_pUsbGadget == 0)
+	{
+		// Development fallback: the CP2102 UART carries the same line
+		// protocol when the physical bus does not own GPIO 14/15.
+		if (!IsUartControlAvailable ())
+		{
+			return;
+		}
+		unsigned char aBuffer[64];
+		for (;;)
+		{
+			int nRead = m_Serial.Read (aBuffer, sizeof aBuffer);
+			if (nRead <= 0)
+			{
+				break;
+			}
+			ControlParser_Feed (&m_CtrlParser, aBuffer,
+					    (unsigned) nRead, ControlLineHandler, this);
+		}
+		return;
+	}
+
+	// The gadget creates the CDC interface when the host configures it, so
+	// resolve it through the name service instead of caching a pointer that
+	// would dangle after a suspend.
+	CDevice *pDevice = m_DeviceNameService.GetDevice ("utty", 1, FALSE);
+	m_pCtrlSerial = pDevice != 0 ? (CUSBSerialDevice *) pDevice : 0;
+	if (m_pCtrlSerial == 0)
+	{
+		return;
+	}
+
+	unsigned char aBuffer[64];
+	for (;;)
+	{
+		int nRead = m_pCtrlSerial->Read (aBuffer, sizeof aBuffer);
+		if (nRead <= 0)
+		{
+			break;
+		}
+		ControlParser_Feed (&m_CtrlParser, aBuffer, (unsigned) nRead,
+				    ControlLineHandler, this);
+	}
 }
 
 void CKernel::GetSoundStats (unsigned *pWrites, unsigned *pPeak,

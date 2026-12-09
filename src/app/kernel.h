@@ -17,6 +17,8 @@
 #include <circle/logger.h>
 #include <circle/usb/usbhcidevice.h>
 #include <circle/usb/usbkeyboard.h>
+#include <circle/usb/usbserial.h>
+#include <circle/usb/gadget/usbcdcgadget.h>
 #include <circle/sched/scheduler.h>
 #include <circle/fs/fat/fatfs.h>
 #include <circle/memory.h>
@@ -37,6 +39,7 @@ extern "C"
 #include "hid_keydiff.h"
 #include "sound.h"
 #include "msxconfig.h"
+#include "control.h"
 
 enum TShutdownMode
 {
@@ -339,7 +342,29 @@ public:
 
 	CUSBKeyboardDevice *GetKeyboard (void) const { return m_pKeyboard; }
 
+	// Remote control channel (USB CDC gadget on the SLAVE port, or the UART
+	// when it is free). Commands are line-oriented; see control.h.
+	boolean IsControlReady (void) const { return m_pCtrlSerial != 0; }
+	boolean IsBoardRebootRequested (void) const { return m_bBoardReboot; }
+	// The UART can carry the control protocol whenever the physical bus does
+	// not own GPIO 14/15, even after the normal log kill switch has run.
+	boolean IsUartControlAvailable (void) const
+	{
+		return !m_bMsxbusActive && !m_Config.bMsxbusEnable &&
+		       !m_Config.bMsxbusDump;
+	}
+
 private:
+	// Line-oriented control protocol: poll the transport from the core 0
+	// loop, dispatch complete lines, and release timed key holds here.
+	void PollControl (void);
+	void ServiceControlTimers (void);
+	void HandleControlLine (const char *pLine);
+	void CtrlReply (const char *pText);
+	void CtrlReleaseKey (int ec);
+	void CtrlStopType (void);
+	void PushRemoteUiKey (unsigned nKey);
+	static void ControlLineHandler (const char *pLine, void *pArg);
 	// Install the core host-services table (bus + diagnostics) on a freshly
 	// created machine. The bus transport is installed separately, once the
 	// physical RPMC bus is up (InstallBusCallbacks).
@@ -395,6 +420,10 @@ private:
 
 	// UI hotkeys: filled by the USB IRQ (producer), drained by the MSX task.
 	CUiQueue m_UiQueue;
+	// Remote UI actions: single producer (core 0 control parser), same
+	// consumer. Kept separate so the USB IRQ and the control channel never
+	// touch the same queue indices.
+	CUiQueue m_RemoteUiQueue;
 	volatile boolean m_bOverlayOpen;
 	int m_nOverlaySel;
 	int m_nCurrentCart;
@@ -412,6 +441,31 @@ private:
 	char m_sBrowserReqDir[MSX_ROM_PATH_MAX];
 	volatile int m_nAudioDest;	// destination shown in the menu
 	volatile int m_nAudioDestReq;	// pending request for the core 0 loop
+
+	// Remote control channel (see PollControl). m_pUsbGadget is null in
+	// normal (USB host) builds; m_pCtrlSerial is resolved through the device
+	// name service ("utty1") because the gadget creates it on enumeration.
+	CDWUSBGadget *m_pUsbGadget;
+	CUSBSerialDevice *m_pCtrlSerial;
+	CONTROL_PARSER m_CtrlParser;
+	volatile boolean m_bBoardReboot;
+
+	// Timed remote key releases and the TYPE stream. Only the core 0 loop
+	// touches these, so they need no synchronisation.
+	struct TCtrlHold
+	{
+		int ec;
+		unsigned nReleaseUs;
+	};
+	TCtrlHold m_aCtrlHolds [16];
+	char m_sCtrlType [128];
+	unsigned m_nCtrlTypeLen;
+	unsigned m_nCtrlTypePos;
+	unsigned m_nCtrlTypeNextUs;
+	int m_nCtrlTypeEc;
+	boolean m_bCtrlTypeShift;
+	boolean m_bCtrlTypePressed;
+	unsigned char m_aCtrlKeyDown [128];	// EC codes currently held remotely
 
 	// USB HID key tracking: usage-based report diff, see hid_keydiff.h.
 	CHidKeyDiff m_HidDiff;

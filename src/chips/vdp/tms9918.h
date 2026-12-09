@@ -37,6 +37,12 @@ typedef struct {
                               per-line limit, on the earliest line where that
                               happens; -1 when there was none. Scratch value
                               of one render pass. */
+    /* Raster-line range and palette used by the V9938 adapter for scanout
+     * splits. Public TMS callers use the full 192-line classic-palette
+     * renderer. */
+    int render_y0;
+    int render_y1;
+    const uint32_t *render_palette;
 } TMS9918;
 
 TMS9918* tms9918_create(void);
@@ -54,6 +60,12 @@ void tms9918_gen_sync_irq(TMS9918 *vdp);
  * and draws sprite mode 1 sprites on top of the background.
  * Not const because the sprite pass updates the S#0 5S/collision flags. */
 void tms9918_render(TMS9918 *vdp, uint32_t *out, int pitch);
+
+/* Render one scanline with a caller-supplied 16-colour palette. Used by the
+ * V9938 adapter so legacy tile modes use the V9938 programmable palette and
+ * per-raster register state. */
+void tms9918_render_line(TMS9918 *vdp, uint32_t *out, int pitch,
+                         unsigned y, const uint32_t *palette);
 
 #ifdef __cplusplus
 }

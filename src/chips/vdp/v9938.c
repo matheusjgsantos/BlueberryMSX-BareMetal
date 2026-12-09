@@ -30,12 +30,17 @@ static int is_text2(const V9938 *v)
 	return (v->reg[1] & 0x10) && (v->reg[0] & 0x04);
 }
 
-static unsigned bitmap_mode(const V9938 *v)
+static unsigned bitmap_mode_regs(uint8_t r0, uint8_t r1)
 {
-    unsigned m = ((v->reg[0] & 0x0E) << 1) |
-                 ((v->reg[1] & 0x08) >> 2) | ((v->reg[1] & 0x10) >> 4);
+    unsigned m = ((r0 & 0x0E) << 1) |
+                 ((r1 & 0x08) >> 2) | ((r1 & 0x10) >> 4);
     return (m == 0x08 || m == 0x0C || m == 0x10 ||
             m == 0x14 || m == 0x1C) ? m : 0;
+}
+
+static unsigned bitmap_mode(const V9938 *v)
+{
+    return bitmap_mode_regs(v->reg[0], v->reg[1]);
 }
 
 static void record_command(V9938 *v, uint8_t command)
@@ -156,39 +161,42 @@ static unsigned hint_line(const V9938 *v)
 
 static void line_state_current(const V9938 *v, V9938_LineState *ls)
 {
+    ls->r0 = v->reg[0];
+    ls->r1 = v->reg[1];
     ls->r2 = v->reg[2];
+    ls->r3 = v->reg[3];
+    ls->r4 = v->reg[4];
+    ls->r5 = v->reg[5];
+    ls->r6 = v->reg[6];
     ls->r7 = v->reg[7];
+    ls->r8 = v->reg[8];
+    ls->r9 = v->reg[9];
+    ls->r10 = v->reg[10];
+    ls->r11 = v->reg[11];
+    ls->r12 = v->reg[12];
+    ls->r18 = v->reg[18];
+    ls->r19 = v->reg[19];
     ls->r23 = v->reg[23];
     ls->r25 = v->reg[25];
     ls->r26 = v->reg[26];
     ls->r27 = v->reg[27];
-    ls->r1 = v->reg[1];
-    ls->r5 = v->reg[5];
-    ls->r6 = v->reg[6];
-    ls->r8 = v->reg[8];
-    ls->r11 = v->reg[11];
+    memcpy(ls->palette, v->palette, sizeof ls->palette);
 }
 
 /* A display register changed while the current raster line is being scanned:
  * the new value applies to this line and every line after it in the frame.
- * Frame time zero is the END of the active display. A write in the following
- * vertical-blanking interval therefore also applies to the top of the next
- * active display, later in this same CPU frame. This carry is what lets a
- * VBlank handler select a HUD page before the next line interrupt selects the
- * playfield page. */
+ * Writes during vertical blanking are already in v->reg and are picked up by
+ * the next v9938_frame_start(); they must not overwrite the frame whose
+ * active-area split history is about to be rendered. */
 static void line_state_record(V9938 *v)
 {
     V9938_LineState ls;
-    unsigned first;
     if (!v->lineStateValid) return;
     line_state_current(v, &ls);
-    first = v->currentLine < V9938_FRAME_LINES ? v->currentLine : 0;
-
     unsigned activeEnd = display_line_zero(v) +
                          ((v->reg[9] & 0x80) ? 212u : 192u);
-    if (v->currentLine >= activeEnd)
-        first = 0;
-    for (unsigned i = first; i < V9938_FRAME_LINES; i++)
+    if (v->currentLine >= activeEnd) return;
+    for (unsigned i = v->currentLine; i < V9938_FRAME_LINES; i++)
         v->lineState[i] = ls;
 }
 
@@ -922,48 +930,44 @@ static void command_start(V9938 *v, uint8_t command)
 	command_finish(v);
 }
 
-static uint32_t color(const V9938 *v, uint8_t index);
-static uint32_t backdrop_color(const V9938 *v, unsigned m, uint8_t r7,
-                               unsigned x);
-static uint32_t display_color(const V9938 *v, uint8_t index, uint8_t r7,
-                              uint8_t r8, unsigned m, unsigned x);
+static uint32_t color(const uint8_t palette[16][3], uint8_t index);
+static uint32_t backdrop_color(const uint8_t palette[16][3], unsigned m,
+                               uint8_t r7, unsigned x);
+static uint32_t display_color(const uint8_t palette[16][3], uint8_t index,
+                              uint8_t r7, uint8_t r8, unsigned m,
+                              unsigned x);
 
 /* TEXT1 has 40 six-dot columns between eight background dots on each side.
  * blueMSX RefreshLine0 masks the name-table address with R#2 (including its
  * low page bits); the forced 0xC00 bits let each character select its row.
  * R#23 scrolls the whole text plane. Unlike TEXT2, TEXT1 has no blink table
  * (blueMSX RefreshLine0 and openMSX renderText1 both use R#7 throughout). */
-static void render_text1(V9938 *v, uint32_t *out, int pitch, unsigned height)
+static void render_text1_line(V9938 *v, const V9938_LineState *ls,
+                              unsigned y, uint32_t *out, int pitch)
 {
-	unsigned nameMask = (((unsigned)v->reg[2] << 10) | 0x3FF) & 0x1FFFF;
-	unsigned patternBase = ((unsigned)v->reg[4] & 0x3F) << 11;
+	unsigned nameMask = (((unsigned)ls->r2 << 10) | 0x3FF) & 0x1FFFF;
+	unsigned patternBase = ((unsigned)ls->r4 & 0x3F) << 11;
+	uint32_t fg = color(ls->palette, ls->r7 >> 4);
+	uint32_t bg = color(ls->palette, ls->r7 & 0x0F);
+	uint32_t *line = out + y * pitch;
+	unsigned textLine = (y + ls->r23) & 0xFF;
+	if (!(ls->r1 & 0x40)) {
+		for (unsigned x = 0; x < 256; x++) line[x] = bg;
+		return;
+	}
+	fg = display_color(ls->palette, ls->r7 >> 4, ls->r7, ls->r8, 0, 0);
 
-	for (unsigned y = 0; y < height; y++)
+	for (unsigned x = 0; x < 8; x++) line[x] = line[248 + x] = bg;
+	for (unsigned col = 0; col < 40; col++)
 	{
-		V9938_LineState fallback;
-		const V9938_LineState *ls = line_state_for_row(v, y, &fallback);
-		uint32_t fg = color(v, ls->r7 >> 4);
-		uint32_t bg = color(v, ls->r7 & 0x0F);
-		uint32_t *line = out + y * pitch;
-		unsigned textLine = (y + ls->r23) & 0xFF;
-		if (!(ls->r1 & 0x40)) {
-			for (unsigned x = 0; x < 256; x++) line[x] = bg;
-			continue;
-		}
-		fg = display_color(v, ls->r7 >> 4, ls->r7, ls->r8, 0, 0);
-
-		for (unsigned x = 0; x < 8; x++) line[x] = line[248 + x] = bg;
-		for (unsigned col = 0; col < 40; col++)
-		{
-			unsigned name = 0xC00 + (textLine >> 3) * 40 + col;
-			unsigned address = nameMask & (~0xFFFu | name);
-			unsigned ch = v->vram[address & 0x1FFFF];
-			uint8_t pattern = v->vram[(patternBase + ch * 8 +
-						   (textLine & 7)) & 0x1FFFF];
-			for (unsigned px = 0; px < 6; px++)
-				line[8 + col * 6 + px] =
-					(pattern & (0x80u >> px)) ? fg : bg;
-		}
+		unsigned name = 0xC00 + (textLine >> 3) * 40 + col;
+		unsigned address = nameMask & (~0xFFFu | name);
+		unsigned ch = v->vram[address & 0x1FFFF];
+		uint8_t pattern = v->vram[(patternBase + ch * 8 +
+					   (textLine & 7)) & 0x1FFFF];
+		for (unsigned px = 0; px < 6; px++)
+			line[8 + col * 6 + px] =
+				(pattern & (0x80u >> px)) ? fg : bg;
 	}
 }
 
@@ -981,80 +985,71 @@ static void render_text1(V9938 *v, uint32_t *out, int pitch, unsigned height)
  * pattern row follow it (blueMSX). openMSX only rotates the pattern row; the
  * two disagree once the fraction crosses a cell boundary and blueMSX is the
  * primary reference. */
-static void render_text2(V9938 *v, uint32_t *out, int pitch, unsigned height)
+static void render_text2_line(V9938 *v, const V9938_LineState *ls,
+                              unsigned y, uint32_t *out, int pitch)
 {
-	unsigned nameBase = ((unsigned)v->reg[2] << 10) & 0x1F000;
-	unsigned patternBase = ((unsigned)v->reg[4] & 0x3F) << 11;
-	unsigned blinkBase = ((unsigned)v->reg[3] << 6) & 0x1FE00;
-	unsigned blinkFg = (unsigned)(v->reg[12] >> 4);
-	unsigned blinkBg = (unsigned)(v->reg[12] & 0x0F);
+	unsigned nameBase = ((unsigned)ls->r2 << 10) & 0x1F000;
+	unsigned patternBase = ((unsigned)ls->r4 & 0x3F) << 11;
+	unsigned blinkBase = ((unsigned)ls->r3 << 6) & 0x1FE00;
+	unsigned blinkFg = (unsigned)(ls->r12 >> 4);
+	unsigned blinkBg = (unsigned)(ls->r12 & 0x0F);
+	unsigned fg = (unsigned)(ls->r7 >> 4);
+	unsigned bg = (unsigned)(ls->r7 & 0x0F);
+	uint32_t bgPixel = color(ls->palette, (uint8_t)bg);
+	uint32_t *line = out + y * pitch;
+	unsigned textLine = (y + ls->r23) & 0xFF;
+	unsigned row = textLine >> 3;
+	unsigned rowInChar = textLine & 7;
+	if (!(ls->r1 & 0x40)) {
+		for (unsigned x = 0; x < 512; x++) line[x] = bgPixel;
+		return;
+	}
 
-	for (unsigned y = 0; y < height; y++)
+	/* Border dots carry the background colour (8 dots each side). */
+	for (unsigned i = 0; i < 8; i++) line[i] = bgPixel;
+	for (unsigned i = 488; i < 512; i++) line[i] = bgPixel;
+
+	for (unsigned col = 0; col < 80; col++)
 	{
-		V9938_LineState fallback;
-		const V9938_LineState *ls = line_state_for_row(v, y, &fallback);
-		unsigned fg = (unsigned)(ls->r7 >> 4);
-		unsigned bg = (unsigned)(ls->r7 & 0x0F);
-		uint32_t bgPixel = color(v, (uint8_t)bg);
-		uint32_t *line = out + y * pitch;
-		unsigned textLine = (y + ls->r23) & 0xFF;
-		unsigned row = textLine >> 3;
-		unsigned rowInChar = textLine & 7;
-		if (!(ls->r1 & 0x40)) {
-			for (unsigned x = 0; x < 512; x++) line[x] = bgPixel;
-			continue;
-		}
-
-		/* Border dots carry the background colour (8 dots each side). */
-		for (unsigned i = 0; i < 8; i++) line[i] = bgPixel;
-		for (unsigned i = 488; i < 512; i++) line[i] = bgPixel;
-
-		for (unsigned col = 0; col < 80; col++)
-		{
-			unsigned name = nameBase +
-				((row * 80 + col) & 0x0FFF);
-			unsigned character = v->vram[name & 0x1FFFF];
-			uint8_t pattern = v->vram[(patternBase + character * 8 +
-						   rowInChar) & 0x1FFFF];
-			unsigned blinkByte = v->vram[(blinkBase + row * 10 +
-						      (col >> 3)) & 0x1FFFF];
-			unsigned blink = (blinkByte >> (7 - (col & 7))) & 1;
-			unsigned useBlink = v->blinkState && blink;
-			uint32_t fgPixel = display_color(v, (uint8_t)
-				(useBlink ? blinkFg : fg), ls->r7, ls->r8, 0, 0);
-			uint32_t charBg = display_color(v, (uint8_t)
-				(useBlink ? blinkBg : bg), ls->r7, ls->r8, 0, 0);
-			uint32_t *pixel = line + 8 + col * 6;
-			for (unsigned px = 0; px < 6; px++)
-				pixel[px] = (pattern & (0x80u >> px))
-					? fgPixel : charBg;
-		}
+		unsigned name = nameBase + ((row * 80 + col) & 0x0FFF);
+		unsigned character = v->vram[name & 0x1FFFF];
+		uint8_t pattern = v->vram[(patternBase + character * 8 +
+					   rowInChar) & 0x1FFFF];
+		unsigned blinkByte = v->vram[(blinkBase + row * 10 +
+					      (col >> 3)) & 0x1FFFF];
+		unsigned blink = (blinkByte >> (7 - (col & 7))) & 1;
+		unsigned useBlink = v->blinkState && blink;
+		uint32_t fgPixel = display_color(ls->palette, (uint8_t)
+			(useBlink ? blinkFg : fg), ls->r7, ls->r8, 0, 0);
+		uint32_t charBg = display_color(ls->palette, (uint8_t)
+			(useBlink ? blinkBg : bg), ls->r7, ls->r8, 0, 0);
+		uint32_t *pixel = line + 8 + col * 6;
+		for (unsigned px = 0; px < 6; px++)
+			pixel[px] = (pattern & (0x80u >> px))
+				? fgPixel : charBg;
 	}
 }
 
-static void render_graphic3(V9938 *v, uint32_t *out, int pitch, unsigned height)
+static void render_graphic3_line(V9938 *v, const V9938_LineState *ls,
+                                 unsigned y, uint32_t *out, int pitch)
 {
 	unsigned mask = sizeof v->vram - 1;
-	unsigned nameBase = ((unsigned)v->reg[2] << 10) &
-			     ~((unsigned)(v->reg[25] & 1) << 15);
-	unsigned colorBase = ((unsigned)v->reg[10] << 14) |
-			     ((unsigned)v->reg[3] << 6) | 0x3F;
-	unsigned patternBase = ((unsigned)v->reg[4] << 11) | 0x7FF;
+	unsigned nameBase = ((unsigned)ls->r2 << 10) &
+			    ~((unsigned)(ls->r25 & 1) << 15);
+	unsigned colorBase = ((unsigned)ls->r10 << 14) |
+			     ((unsigned)ls->r3 << 6) | 0x3F;
+	unsigned patternBase = ((unsigned)ls->r4 << 11) | 0x7FF;
 
 	/* Graphic 3 (MSX SCREEN 4) uses the Graphic 2 character tables, but
 	 * without the three-screen color/pattern split: each table is 8 KiB. */
-	for (unsigned y = 0; y < height; y++)
-	{
-		unsigned tileRow = y >> 3;
-		unsigned rowInTile = y & 7;
-		uint32_t *line = out + y * pitch;
-		V9938_LineState fallback;
-		const V9938_LineState *ls = line_state_for_row(v, y, &fallback);
-		if (!(ls->r1 & 0x40)) {
-			uint32_t bg = backdrop_color(v, 0x08, ls->r7, 0);
-			for (unsigned x = 0; x < 256; x++) line[x] = bg;
-			continue;
-		}
+	unsigned tileRow = y >> 3;
+	unsigned rowInTile = y & 7;
+	uint32_t *line = out + y * pitch;
+	if (!(ls->r1 & 0x40)) {
+		uint32_t bg = backdrop_color(ls->palette, 0x08, ls->r7, 0);
+		for (unsigned x = 0; x < 256; x++) line[x] = bg;
+		return;
+	}
 		for (unsigned col = 0; col < 32; col++)
 		{
 			unsigned nameAddress = (nameBase + tileRow * 32 + col) & mask;
@@ -1072,18 +1067,17 @@ static void render_graphic3(V9938 *v, uint32_t *out, int pitch, unsigned height)
 			{
 				unsigned index = (pattern & (0x80u >> px))
 					? foreground : background;
-				line[col * 8 + px] = display_color(v, (uint8_t)index,
+				line[col * 8 + px] = display_color(ls->palette, (uint8_t)index,
 							ls->r7, ls->r8, 0x08, col * 8 + px);
 			}
 		}
-	}
 }
 
-static uint32_t color(const V9938 *v, uint8_t index)
+static uint32_t color(const uint8_t palette[16][3], uint8_t index)
 {
-    return ((uint32_t)(v->palette[index][0] * 255 / 7) << 16) |
-           ((uint32_t)(v->palette[index][1] * 255 / 7) << 8) |
-           (uint32_t)(v->palette[index][2] * 255 / 7);
+    return ((uint32_t)(palette[index][0] * 255 / 7) << 16) |
+           ((uint32_t)(palette[index][1] * 255 / 7) << 8) |
+           (uint32_t)(palette[index][2] * 255 / 7);
 }
 
 /* SCREEN 8 stores direct 3:3:2 RGB pixels; unlike SCREEN 5-7 it does not
@@ -1103,19 +1097,53 @@ static uint32_t color_screen8(uint8_t pixel)
  * superimposition is not modelled. In GRAPHIC5 (SCREEN 6) R#7 supplies a
  * separate two-bit background colour for even and odd dots. GRAPHIC7
  * (SCREEN 8) uses the full direct-colour R#7 backdrop instead of palette 0. */
-static uint32_t backdrop_color(const V9938 *v, unsigned m, uint8_t r7,
-                               unsigned x)
+static uint32_t backdrop_color(const uint8_t palette[16][3], unsigned m,
+                               uint8_t r7, unsigned x)
 {
     if (m == 0x1C) return color_screen8(r7);
-    if (m == 0x10) return color(v, (uint8_t)((x & 1) ? (r7 & 3) : (r7 >> 2)));
-    return color(v, r7 & 15);
+    if (m == 0x10) return color(palette, (uint8_t)((x & 1) ? (r7 & 3) : (r7 >> 2)));
+    return color(palette, r7 & 15);
 }
 
-static uint32_t display_color(const V9938 *v, uint8_t index, uint8_t r7,
-                              uint8_t r8, unsigned m, unsigned x)
+static uint32_t display_color(const uint8_t palette[16][3], uint8_t index,
+                              uint8_t r7, uint8_t r8, unsigned m,
+                              unsigned x)
 {
-    if (!index && !(r8 & 0x20)) return backdrop_color(v, m, r7, x);
-    return color(v, index);
+    if (!index && !(r8 & 0x20))
+        return backdrop_color(palette, m, r7, x);
+    return color(palette, index);
+}
+
+/* Legacy SCREEN 1-3 tile modes use the V9938's programmable palette and
+ * per-raster registers. The TMS renderer supplies the tile/sprite logic; the
+ * V9938 adapter supplies its line state and 128 KiB VRAM map. */
+static void render_legacy_line(V9938 *v, const V9938_LineState *ls,
+                               unsigned y, uint32_t *out, int pitch)
+{
+    TMS9918 legacy;
+    uint32_t palette[16];
+    for (unsigned i = 0; i < 16; i++)
+        palette[i] = color(ls->palette, (uint8_t)i);
+    memset(&legacy, 0, sizeof legacy);
+    legacy.vram = v->vram;
+    legacy.vram_size = sizeof v->vram;
+    legacy.extended_vram = 1;
+    legacy.reg[0] = ls->r0;
+    legacy.reg[1] = ls->r1;
+    legacy.reg[2] = ls->r2;
+    legacy.reg[3] = ls->r3;
+    legacy.reg[4] = ls->r4;
+    legacy.reg[5] = ls->r5;
+    legacy.reg[6] = ls->r6;
+    legacy.reg[7] = ls->r7;
+    legacy.reg[8] = ls->r8;
+    legacy.reg[10] = ls->r10;
+    legacy.reg[11] = ls->r11;
+    legacy.reg[25] = ls->r25;
+    legacy.status = (UInt8)(v->status[0] & 0x7F);
+    legacy.irq = (v->status[0] & 0x80) ? 1 : 0;
+    tms9918_render_line(&legacy, out, pitch * 4, y, palette);
+    v->status[0] = (UInt8)((v->status[0] & 0x80) | (legacy.status & 0x7F));
 }
 
 /* CPU and sprite table addresses rotate the low address bit into bit 16 in
@@ -1145,7 +1173,8 @@ static int sprite2_dot(const Sprite2Line *s, int x)
     return shift < 32 && ((s->bits << shift) & 0x80000000u);
 }
 
-static uint32_t sprite2_color(const V9938 *v, unsigned m, unsigned c)
+static uint32_t sprite2_color(const uint8_t palette[16][3], unsigned m,
+                              unsigned c)
 {
     /* SCREEN 8 sprites have a fixed GRB palette, independent of R#16 loads. */
     static const uint8_t rgb[16][3] = {
@@ -1154,27 +1183,25 @@ static uint32_t sprite2_color(const V9938 *v, unsigned m, unsigned c)
         {7,4,2},{0,0,7},{7,0,0},{7,0,7},
         {0,7,0},{0,7,7},{7,7,0},{7,7,7}
     };
-    if (m != 0x1C) return color(v, (uint8_t)c);
+    if (m != 0x1C) return color(palette, (uint8_t)c);
     return ((uint32_t)(rgb[c][0] * 255 / 7) << 16) |
            ((uint32_t)(rgb[c][1] * 255 / 7) << 8) |
            (uint32_t)(rgb[c][2] * 255 / 7);
 }
 
-static void render_sprites2(V9938 *v, uint32_t *o, int pitch,
-                            unsigned width, unsigned height)
+static void render_sprites2_line(V9938 *v, const V9938_LineState *ls,
+                                 unsigned m, unsigned y, uint32_t *o,
+                                 int pitch, unsigned width)
 {
     /* SCREEN 6 scans out 512 dots with 256-dot sprite coordinates: every
      * sprite dot covers two screen dots at the same palette colour
      * (reference SpriteConverter GRAPHIC6 branch). SCREEN 7 is 512 native and
      * SCREEN 5 keeps its one-dot approximation. */
-    unsigned m = bitmap_mode(v);
     unsigned scale = (m == 0x10) ? 2 : 1;
-    for (unsigned y = 0; y < height; y++) {
+    {
         Sprite2Line sprites[8];
         unsigned count = 0, n;
-        V9938_LineState fallback;
-        const V9938_LineState *ls = line_state_for_row(v, y, &fallback);
-        if (!(ls->r1 & 0x40) || (ls->r8 & 2)) continue;
+        if (!(ls->r1 & 0x40) || (ls->r8 & 2)) return;
         unsigned size = (ls->r1 & 2) ? 16 : 8;
         unsigned mag = (ls->r1 & 1) ? 2 : 1;
         unsigned table = ((unsigned)(ls->r11 & 3) << 15) |
@@ -1254,7 +1281,7 @@ static void render_sprites2(V9938 *v, uint32_t *o, int pitch,
                     if (!(sprites[j].attr & 0x40)) break;
                     if (sprite2_dot(&sprites[j], x)) combined |= sprites[j].attr & 15;
                 }
-                uint32_t pixel = sprite2_color(v, m, combined);
+                uint32_t pixel = sprite2_color(ls->palette, m, combined);
                 for (unsigned k = 0; k < scale; k++)
                     o[y * pitch + x * (int)scale + (int)k] = pixel;
             }
@@ -1262,29 +1289,26 @@ static void render_sprites2(V9938 *v, uint32_t *o, int pitch,
     }
 }
 
-static void render_bitmap(V9938 *v, uint32_t *out, int pitch, unsigned m,
-                          unsigned height, unsigned width)
+static void render_bitmap_line(V9938 *v, const V9938_LineState *ls,
+                               unsigned m, unsigned y, uint32_t *out,
+                               int pitch, unsigned width)
 {
-    for(unsigned y=0;y<height;y++){
-        V9938_LineState fallback;
-        const V9938_LineState *ls = line_state_for_row(v, (unsigned)y, &fallback);
-        if (!(ls->r1 & 0x40)) {
-            for (unsigned x = 0; x < width; x++)
-                out[y * pitch + x] = backdrop_color(v, m, ls->r7, x);
+    if (!(ls->r1 & 0x40)) {
+        for (unsigned x = 0; x < width; x++)
+            out[y * pitch + x] = backdrop_color(ls->palette, m, ls->r7, x);
+        return;
+    }
+    unsigned scroll = display_scroll_x_at(v, ls, m);
+    for (unsigned x = 0; x < width; x++) {
+        /* Native dot grid: SCREEN 6/7 scan out all 512 dots, the
+         * 256-dot modes keep one dot per output pixel. */
+        unsigned sx = (x + scroll) & (width - 1);
+        uint8_t c = display_pixel_get(v, ls, m, sx, y);
+        if (m == 0x1C) {
+            out[y * pitch + x] = color_screen8(c);
             continue;
         }
-        unsigned scroll = display_scroll_x_at(v, ls, m);
-        for(unsigned x=0;x<width;x++){
-            /* Native dot grid: SCREEN 6/7 scan out all 512 dots, the
-             * 256-dot modes keep one dot per output pixel. */
-            unsigned sx = (x + scroll) & (width - 1);
-            uint8_t c = display_pixel_get(v, ls, m, sx, (unsigned)y);
-            if (m == 0x1C) {
-                out[y*pitch+x] = color_screen8(c);
-                continue;
-            }
-            out[y*pitch+x] = display_color(v, c, ls->r7, ls->r8, m, x);
-        }
+        out[y * pitch + x] = display_color(ls->palette, c, ls->r7, ls->r8, m, x);
     }
 }
 
@@ -1324,9 +1348,8 @@ void v9938_write(V9938 *v, unsigned addr, uint8_t data)
 		if (addr == 16) v->palettePending = 0;
 		/* Display registers take effect from the raster line being scanned
 		 * onwards; the split position is the CPU time of the write. */
-		if (addr == 1 || addr == 2 || addr == 5 || addr == 6 ||
-		    addr == 7 || addr == 8 || addr == 11 || addr == 23 ||
-		    addr == 25 || addr == 26 || addr == 27)
+		if (addr <= 12 || addr == 18 || addr == 19 ||
+		    (addr >= 23 && addr <= 27))
 			line_state_record(v);
 		if (addr == 13)
 		{
@@ -1479,6 +1502,7 @@ void v9938_write_port(V9938 *v, unsigned port, uint8_t data)
             v->palette[index][2] = (uint8_t)(v->paletteFirst & 7);
             v->palettePending = 0;
             v->reg[16] = (uint8_t)((index + 1) & 0x0F);
+            line_state_record(v);
         }
         break;
     case 3: {
@@ -1513,12 +1537,31 @@ int v9938_irq_pending(const V9938 *v)
     return v && v->irq;
 }
 
+static unsigned line_state_width(const V9938_LineState *ls)
+{
+    unsigned m = bitmap_mode_regs(ls->r0, ls->r1);
+    if (m == 0x10 || m == 0x14) return 512;
+    if (!m && (ls->r1 & 0x10) && (ls->r0 & 0x04)) return 512;
+    return 256;
+}
+
 unsigned v9938_display_width(const V9938 *vdp)
 {
     if (!vdp) return 256;
-    if (is_text2(vdp)) return 512;
-    unsigned m = bitmap_mode(vdp);
-    return (m == 0x10 || m == 0x14) ? 512u : 256u;
+    if (!vdp->lineStateValid) {
+        if (is_text2(vdp)) return 512;
+        unsigned m = bitmap_mode(vdp);
+        return (m == 0x10 || m == 0x14) ? 512u : 256u;
+    }
+
+    /* A frame can change mode mid-scan. Preserve every dot from every line
+     * by using the widest mode that appears in the captured line state. */
+    unsigned width = 256;
+    for (unsigned i = 0; i < V9938_FRAME_LINES; i++) {
+        unsigned w = line_state_width(&vdp->lineState[i]);
+        if (w > width) width = w;
+    }
+    return width;
 }
 
 unsigned v9938_render(V9938 *vdp, uint32_t *out, int pitch)
@@ -1527,45 +1570,53 @@ unsigned v9938_render(V9938 *vdp, uint32_t *out, int pitch)
     unsigned width = v9938_display_width(vdp);
     if (pitch < (int)width * 4) return 0;
     int pitch_px = pitch / 4;
-    unsigned m = bitmap_mode(vdp);
     unsigned height = (vdp->reg[9] & 0x80) ? 212u : 192u;
-    if (m == 0x08)
-    {
-        render_graphic3(vdp, out, pitch_px, height);
-        render_sprites2(vdp, out, pitch_px, width, height);
-        return height;
-    }
-    if (!m) {
-        if (is_text2(vdp))
-        {
-            render_text2(vdp, out, pitch_px, height);
-            return height;
+
+    /* Each raster line is rendered with the mode and registers in force at
+     * that point of the frame. This is what makes legacy tile modes, palette
+     * writes and mode changes split correctly instead of using the
+     * end-of-frame state for the whole image. */
+    for (unsigned y = 0; y < height; y++) {
+        V9938_LineState fallback;
+        const V9938_LineState *ls = line_state_for_row(vdp, y, &fallback);
+        unsigned m = bitmap_mode_regs(ls->r0, ls->r1);
+        unsigned lineWidth = m ? mode_width(m) : 256;
+        if (!m && (ls->r1 & 0x10) && (ls->r0 & 0x04)) lineWidth = 512;
+
+        if (m) {
+            if (m == 0x08)
+                render_graphic3_line(vdp, ls, y, out, pitch_px);
+            else
+                render_bitmap_line(vdp, ls, m, y, out, pitch_px, lineWidth);
+            render_sprites2_line(vdp, ls, m, y, out, pitch_px, lineWidth);
+        } else if ((ls->r1 & 0x10) && (ls->r0 & 0x04)) {
+            render_text2_line(vdp, ls, y, out, pitch_px);
+        } else if ((ls->r1 & 0x18) == 0x10 && !(ls->r0 & 0x0E)) {
+            render_text1_line(vdp, ls, y, out, pitch_px);
+        } else if (y < 192) {
+            render_legacy_line(vdp, ls, y, out, pitch_px);
+        } else {
+            /* Legacy tile modes only scan 192 active rows. */
+            for (unsigned x = 0; x < lineWidth; x++)
+                out[y * pitch_px + x] =
+                    color(ls->palette, ls->r7 & 0x0F);
         }
-        if ((vdp->reg[1] & 0x18) == 0x10 &&
-            !(vdp->reg[0] & 0x0E))
-        {
-            render_text1(vdp, out, pitch_px, height);
-            return height;
+
+        /* The frame is as wide as its widest line. A 256-dot line inside a
+         * 512-dot frame still occupies only its native left-hand dots; the
+         * remainder is backdrop, not a horizontally stretched image. */
+        if (lineWidth < width) {
+            uint32_t bg = m
+                ? backdrop_color(ls->palette, m, ls->r7, lineWidth)
+                : color(ls->palette, ls->r7 & 0x0F);
+            for (unsigned x = lineWidth; x < width; x++)
+                out[y * pitch_px + x] = bg;
         }
-        /* SCREEN 0-3 share the TMS9918 tile/text and legacy-sprite layout.
-         * Present a 16 KiB window and the compatible registers to that
-         * renderer; the MSX2-specific bitmap and sprite modes stay below.
-         * V9938 text modes display no sprites (blueMSX RefreshLineTx80,
-         * openMSX DisplayMode::getSpriteMode), so sprites stay disabled. */
-        TMS9918 legacy;
-        memset(&legacy, 0, sizeof legacy);
-        legacy.vram = vdp->vram;
-        legacy.vram_size = sizeof vdp->vram;
-        legacy.extended_vram = 1;
-        memcpy(legacy.reg, vdp->reg, sizeof legacy.reg);
-        if (vdp->reg[1] & 0x10)
-            legacy.reg[1] &= (uint8_t)~0x40; /* V9938 text modes: no sprites */
-        legacy.irq = vdp->irq;
-        tms9918_render(&legacy, out, pitch);
-        return 192;
     }
-    render_bitmap(vdp, out, pitch_px, m, height, width);
-    render_sprites2(vdp, out, pitch_px, width, height);
+    /* The raster history belongs to the frame just rendered. Subsequent
+     * direct register writes are a fresh snapshot until the host announces
+     * the next frame boundary. */
+    vdp->lineStateValid = 0;
     return height;
 }
 

@@ -10,12 +10,14 @@
 #   discover                      device inventory (serial, video, holders)
 #   rpiboot [--timeout N]         expose the CM SD card as USB mass storage
 #   serial [opts]                 passive UART capture + boot-milestone oracle
+#   control --command CMD         send one command over CP2102 UART/CDC-ACM
 #   shot [opts]                   one HDMI frame
 #   record [opts]                 short HDMI recording
 #   flash --image IMG --port DEV  Circle serial-bootloader transfer (explicit)
 #   card-inspect                  read-only look at the rpiboot-exposed SD card
-#   deploy --image IMG            write image to exposed card as msx.img +
-#                                 msx-pi3.img (or --file SRC:DST pairs)
+#   deploy --image IMG            write boot partition only (default)
+#   provision [--rom FILE ...]     provision boot files + development msx.ini
+#                                 through rpiboot (explicit data-partition write)
 #   reset-capture [opts]          capture BOTH serial ports around a manual
 #                                 board reset (identifies UART vs SLAVE roles)
 #
@@ -120,6 +122,24 @@ serial)
     show_summary "$run_dir"
     echo "evidence: $run_dir"
     ;;
+control)
+    port="/dev/ttyACM0"; baud=115200; timeout=3; command=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        --port) port="$2"; shift 2 ;;
+        --baud) baud="$2"; shift 2 ;;
+        --timeout) timeout="$2"; shift 2 ;;
+        --command) command="$2"; shift 2 ;;
+        *) echo "unknown option: $1" >&2; exit 1 ;;
+        esac
+    done
+    [ -n "$command" ] || {
+        echo "usage: hwlab control --command 'PING|STATUS|KEY SPACE|TYPE RUN' [--port /dev/ttyACM0]" >&2
+        exit 1; }
+    push
+    command_b64="$(printf '%s' "$command" | base64 -w0)"
+    rssh "python3 hwlab/hwlab_agent.py control --port '$port' --baud $baud --timeout $timeout --command-b64 '$command_b64'"
+    ;;
 shot|record)
     device="$VIDEO_DEV"; size="1280x720"; seconds=10; label="$cmd"; warmup=20
     while [ $# -gt 0 ]; do
@@ -154,6 +174,62 @@ card-inspect)
     rssh "python3 hwlab/hwlab_agent.py card-inspect" > "$run_dir/card-inspect.json"
     python3 -m json.tool "$run_dir/card-inspect.json"
     echo "saved: $run_dir/card-inspect.json"
+    ;;
+provision)
+    image="$REPO/src/app/msx.img"
+    config="$REPO/release/v1.0/config.txt"
+    cmdline="$REPO/tools/hwlab/uart-dev/cmdline.txt"
+    msxini="$REPO/tools/hwlab/uart-dev/msx.ini"
+    roms=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        --image) image="$2"; shift 2 ;;
+        --config) config="$2"; shift 2 ;;
+        --cmdline) cmdline="$2"; shift 2 ;;
+        --msx-ini) msxini="$2"; shift 2 ;;
+        --rom) roms+=("$2"); shift 2 ;;
+        *) echo "unknown option: $1" >&2; exit 1 ;;
+        esac
+    done
+    for f in "$image" "$config" "$cmdline" "$msxini"; do
+        [ -f "$f" ] || { echo "source not found: $f" >&2; exit 1; }
+    done
+    push
+    # Enter rpiboot mass-storage mode only when the card is not already exposed.
+    if ! rssh "python3 hwlab/hwlab_agent.py card-inspect" >/dev/null 2>&1; then
+        "$HERE/hwlab" rpiboot --timeout 45
+        ready=0
+        for _ in $(seq 1 20); do
+            if rssh "python3 hwlab/hwlab_agent.py card-inspect" >/dev/null 2>&1; then
+                ready=1; break
+            fi
+            sleep 1
+        done
+        [ "$ready" = 1 ] || {
+            echo "rpiboot did not expose the card; connect the normal SLAVE cable and power-cycle" >&2
+            exit 1; }
+    fi
+    rssh "mkdir -p hwlab/staging"
+    scp "${SSH_OPTS[@]}" "$image" "$HOST:hwlab/staging/msx.img" >/dev/null
+    scp "${SSH_OPTS[@]}" "$config" "$HOST:hwlab/staging/config.txt" >/dev/null
+    scp "${SSH_OPTS[@]}" "$cmdline" "$HOST:hwlab/staging/cmdline.txt" >/dev/null
+    scp "${SSH_OPTS[@]}" "$msxini" "$HOST:hwlab/staging/msx.ini" >/dev/null
+    boot_pairs=(
+        --boot-pair hwlab/staging/msx.img:msx.img
+        --boot-pair hwlab/staging/msx.img:msx-pi3.img
+        --boot-pair hwlab/staging/config.txt:config.txt
+        --boot-pair hwlab/staging/cmdline.txt:cmdline.txt
+    )
+    data_pairs=(--data-pair hwlab/staging/msx.ini:msx.ini)
+    for rom in "${roms[@]}"; do
+        [ -f "$rom" ] || { echo "ROM not found: $rom" >&2; exit 1; }
+        name="$(basename "$rom")"
+        scp "${SSH_OPTS[@]}" "$rom" "$HOST:hwlab/staging/$name" >/dev/null
+        data_pairs+=(--data-pair "hwlab/staging/$name:$name")
+    done
+    rssh "python3 hwlab/hwlab_agent.py card-provision ${boot_pairs[*]} ${data_pairs[*]}"
+    echo "Provisioning complete. Disconnect SLAVE and power-cycle to boot;"
+    echo "then use: hwlab serial / control --port /dev/ttyUSB0 / shot"
     ;;
 deploy)
     pairs=()

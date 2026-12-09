@@ -61,12 +61,14 @@ OBJS = main.o \
 	psg.o \
 	sn76489.o \
 	msxbus.o \
-	msxconfig.o
+	msxconfig.o \
+	control.o
 
 LIBS = $(CIRCLEHOME)/addon/vc4/sound/libvchiqsound.a \
 	$(CIRCLEHOME)/addon/vc4/vchiq/libvchiq.a \
 	$(CIRCLEHOME)/addon/linux/liblinuxemu.a \
 	$(CIRCLEHOME)/addon/SDCard/libsdcard.a \
+	$(CIRCLEHOME)/lib/usb/gadget/libusbgadget.a \
 	$(CIRCLEHOME)/lib/usb/libusb.a \
 	$(CIRCLEHOME)/lib/input/libinput.a \
 	$(CIRCLEHOME)/lib/fs/fat/libfatfs.a \

@@ -238,6 +238,10 @@ void msx_diag(MSX_Machine *machine, const char *fmt, ...);
 /* PPI keyboard interface */
 void msx_ppi_init(MSX_Machine *machine);
 void msx_ppi_set_ec(MSX_Machine *machine, int ecCode, int pressed);
+// Remote input layer: a second, independent active-low matrix (ANDed with
+// the USB HID matrix when the CPU reads PPI port B). Used by the control
+// channel so remote keys and physical keys cannot race on the same byte.
+void msx_ppi_set_remote_ec(MSX_Machine *machine, int ecCode, int pressed);
 void msx_coleco_set_keypad(MSX_Machine *machine, int code, int pressed);
 #define MSX_COLECO_KEY_0 0x0A
 #define MSX_COLECO_KEY_1 0x0D

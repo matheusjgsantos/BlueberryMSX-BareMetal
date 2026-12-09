@@ -8,20 +8,23 @@ invokes one command per run and pulls the artifacts back into the repository.
 Commands:
   discover                 JSON inventory of serial/video devices and holders
   serial                   passive UART capture with boot-milestone oracle
+  control                  send one command over the emulator's UART/CDC channel
   shot                     one HDMI frame via ffmpeg (V4L2 MJPG)
   record                   short HDMI recording (MJPEG copied into Matroska)
   flash                    Circle serial-bootloader transfer (R / stream / g)
 
 Safety:
   - `serial` and `shot` never write to the device; they only observe.
-  - `flash` is the only command that transmits, and it requires an explicit
-    --port and --image. It never touches SD cards or release directories.
+  - `control` sends one bounded command line and does not access SD storage.
+  - `flash` and `flash-ihex` require explicit image/port arguments; they do not
+    touch SD cards or release directories.
   - A busy device is reported as a clear error, never forced open.
 
-Requires: python3, python3-serial (pyserial), ffmpeg, v4l2-ctl (discover).
+Requires: Python 3 (termios serial backend), ffmpeg, v4l2-ctl (discover).
 """
 
 import argparse
+import base64
 import datetime
 import hashlib
 import json
@@ -246,6 +249,54 @@ def cmd_serial(args):
     with open(json_path, "w") as f:
         json.dump(summary, f, indent=2, sort_keys=True)
     emit(summary)
+
+
+def cmd_control(args):
+    """Send one line-protocol command over the SLAVE CDC-ACM serial port."""
+    command = args.command
+    if args.command_b64:
+        try:
+            command = base64.b64decode(args.command_b64, validate=True).decode("utf-8")
+        except Exception as exc:
+            die("invalid base64 command: %s" % exc)
+    if not command or len(command.encode("utf-8")) >= 256:
+        die("command must be 1..255 UTF-8 bytes")
+    if "\n" in command or "\r" in command:
+        die("command must be a single line")
+    try:
+        ser = SerialPort(args.port, args.baud, timeout=0.1)
+    except Exception as exc:
+        die("cannot open control port (busy, missing, or not enumerated?): %s" % exc,
+            port=args.port)
+    try:
+        ser.reset_input_buffer()
+        ser.write(command.encode("utf-8") + b"\r\n")
+        ser.flush()
+        response = b""
+        line = b""
+        deadline = time.monotonic() + args.timeout
+        while time.monotonic() < deadline:
+            chunk = ser.read(256)
+            if chunk:
+                response += chunk
+                while b"\n" in response:
+                    candidate, response = response.split(b"\n", 1)
+                    candidate = candidate.rstrip(b"\r")
+                    # Boot logs share the UART with the control protocol;
+                    # command replies are the lines beginning with + or -ERR.
+                    if candidate.startswith(b"+") or candidate.startswith(b"-ERR"):
+                        line = candidate.decode("utf-8", "replace")
+                        break
+                if line:
+                    break
+        if not line:
+            die("no protocol response before timeout", port=args.port,
+                command=command, timeout_s=args.timeout,
+                received=response.decode("utf-8", "replace")[-200:])
+        emit({"ok": not line.startswith("-ERR"), "port": args.port,
+              "command": command, "response": line})
+    finally:
+        ser.close()
 
 
 def _ffmpeg(args, extra):
@@ -558,6 +609,50 @@ def _deploy_mount(boot, pairs):
     return results
 
 
+def cmd_card_provision(args):
+    """Explicitly provision both card partitions for a development boot.
+
+    Unlike card-deploy (which is boot-partition-only), this command may write
+    the data partition. It is limited to plain file names in the root of each
+    partition, refuses mounted targets, and verifies every file by SHA-256.
+    """
+    disk, parts = _card_disks_or_die()
+    boot = _boot_dev(disk)
+    data = "/dev/%s2" % disk
+    if (disk + "2") not in parts:
+        die("data partition not found on %s" % disk)
+    if boot in _mounts() or data in _mounts():
+        die("card partitions are mounted; unmount before provisioning")
+
+    def pairs(specs, label):
+        result = []
+        for spec in specs:
+            src, _, dst = spec.partition(":")
+            if not dst:
+                dst = os.path.basename(src)
+            if not os.path.isfile(src):
+                die("%s source file not found: %s" % (label, src))
+            if not dst or "/" in dst or dst in (".", "..", "BIOS"):
+                die("%s destination must be a plain file name: %s" % (label, dst))
+            result.append((src, dst))
+        return result
+
+    boot_pairs = pairs(args.boot_pair, "boot")
+    data_pairs = pairs(args.data_pair, "data")
+    use_mtools = _mtools() and os.access(boot, os.R_OK | os.W_OK) \
+        and os.access(data, os.R_OK | os.W_OK)
+    if use_mtools:
+        boot_results = _deploy_mtools(boot, boot_pairs)
+        data_results = _deploy_mtools(data, data_pairs)
+        access = "mtools"
+    else:
+        boot_results = _deploy_mount(boot, boot_pairs)
+        data_results = _deploy_mount(data, data_pairs)
+        access = "mount"
+    emit(dict(ok=True, disk=disk, access=access,
+              boot=boot_results, data=data_results))
+
+
 def cmd_card_deploy(args):
     disk, _parts = _card_disks_or_die()
     boot = _boot_dev(disk)
@@ -592,6 +687,12 @@ def main():
     p.add_argument("--pair", action="append", required=True,
                    metavar="SRC:DST", help="host file : card boot-partition name")
 
+    p = sub.add_parser("card-provision")
+    p.add_argument("--boot-pair", action="append", required=True,
+                   metavar="SRC:DST", help="host file : boot-partition file name")
+    p.add_argument("--data-pair", action="append", required=True,
+                   metavar="SRC:DST", help="host file : data-partition file name")
+
     p = sub.add_parser("serial")
     p.add_argument("--port", required=True)
     p.add_argument("--baud", type=int, default=115200)
@@ -599,6 +700,13 @@ def main():
     p.add_argument("--until", default=None,
                    help="stop early when a log line matches this regex")
     p.add_argument("--out", required=True, help="output basename")
+
+    p = sub.add_parser("control")
+    p.add_argument("--port", default="/dev/ttyACM0")
+    p.add_argument("--baud", type=int, default=115200)
+    p.add_argument("--timeout", type=float, default=3.0)
+    p.add_argument("--command")
+    p.add_argument("--command-b64")
 
     p = sub.add_parser("shot")
     p.add_argument("--device", default="/dev/video0")
@@ -630,9 +738,11 @@ def main():
     p.add_argument("--go-delay", type=float, default=0.2)
 
     args = ap.parse_args()
-    {"discover": cmd_discover, "serial": cmd_serial, "shot": cmd_shot,
+    {"discover": cmd_discover, "serial": cmd_serial, "control": cmd_control,
+     "shot": cmd_shot,
      "record": cmd_record, "flash": cmd_flash, "flash-ihex": cmd_flash_ihex,
-     "card-inspect": cmd_card_inspect, "card-deploy": cmd_card_deploy}[args.cmd](args)
+     "card-inspect": cmd_card_inspect, "card-deploy": cmd_card_deploy,
+     "card-provision": cmd_card_provision}[args.cmd](args)
 
 
 if __name__ == "__main__":

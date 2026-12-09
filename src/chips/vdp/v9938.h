@@ -26,17 +26,28 @@ extern "C" {
  * fixed HUD followed by a scrolled playfield); the renderer must draw each
  * line with the values that were in effect while that line was scanned. */
 typedef struct {
+    uint8_t r0;  /* R#0 mode bits (M3/M4/M5 + TEXT2) */
+    uint8_t r1;  /* R#1 display enable / mode / sprite size and magnification */
     uint8_t r2;  /* R#2 display page / name table base */
+    uint8_t r3;  /* R#3 colour / blink table base */
+    uint8_t r4;  /* R#4 pattern table base */
+    uint8_t r5;  /* R#5 sprite attribute and colour table */
+    uint8_t r6;  /* R#6 sprite pattern table */
     uint8_t r7;  /* R#7 backdrop (colour 0) */
+    uint8_t r8;  /* R#8 sprite disable / colour-0 opacity */
+    uint8_t r9;  /* R#9 192/212-line selection */
+    uint8_t r10; /* R#10 colour table high bits */
+    uint8_t r11; /* R#11 sprite attribute table high bits */
+    uint8_t r12; /* R#12 TEXT2 blink colours */
+    uint8_t r18; /* R#18 vertical set-adjust */
+    uint8_t r19; /* R#19 line interrupt */
     uint8_t r23; /* R#23 vertical scroll */
     uint8_t r25; /* R#25 horizontal scroll high + page select */
     uint8_t r26; /* R#26 horizontal scroll high bits */
     uint8_t r27; /* R#27 horizontal scroll low bits */
-    uint8_t r1;  /* R#1 display enable / sprite size and magnification */
-    uint8_t r5;  /* R#5 sprite attribute and colour table */
-    uint8_t r6;  /* R#6 sprite pattern table */
-    uint8_t r8;  /* R#8 sprite disable / colour-0 opacity */
-    uint8_t r11; /* R#11 sprite attribute table high bits */
+    /* Palette in force on this line. A palette write replaces the snapshot for
+     * the current and later lines, just like a display-register write. */
+    uint8_t palette[16][3];
 } V9938_LineState;
 
 typedef struct {
