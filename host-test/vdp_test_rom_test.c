@@ -109,7 +109,7 @@ static void check_rom(const char *path, int split, int block_pattern)
                 expected = BLACK;
             else if (block_pattern)
                 expected = (((x / 8) + (y / 8)) & 1) == 0
-                         ? WHITE : background;
+                         ? BLACK : background;
             else {
                 if (pixel != WHITE && pixel != background) {
                     fprintf(stderr, "%s: bad pixel at %u,%u: %08X\n",

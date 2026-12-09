@@ -8,9 +8,10 @@ Four small MSX cartridges exercise the V9938 work without a game ROM:
   set to active line 100; a polling loop makes colour 1 green above the split
   and red below it, while keeping the machine alive without BIOS calls.
 - `VDP_BLOCKS.ROM` and `VDP_SPLIT_BLOCKS.ROM`: the same two tests using an
-  8x8 checkerboard of large colour blocks. Use these for HD31 HDMI captures:
-  the capture device aliases the detailed one-pixel stripes into a solid dark
-  image even when the VDP framebuffer is correct.
+  8x8 checkerboard of large black/colour blocks. Use these for HD31 HDMI
+  captures: the capture device aliases the detailed one-pixel stripes into a
+  solid dark image even when the VDP framebuffer is correct. The black tiles
+  also avoid the white/colour checkerboard that the HD31 scaler drops.
 
 The cartridges are 16 KiB at `0x4000` and are intentionally self-contained:
 they do not use C-BIOS calls and leave interrupts disabled. Their expected

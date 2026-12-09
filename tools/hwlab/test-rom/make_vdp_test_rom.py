@@ -103,7 +103,7 @@ def emit_copy_to_vram(a, source, count, label, loop_label):
     a.db(0xC9)                           # ret
 
 
-def emit_setup(a, split=False):
+def emit_setup(a, split=False, block_pattern=False):
     a.label("setup")
     a.db(0xF3)                           # di
     # C-BIOS already provides a valid stack; do not reset SP after the
@@ -121,7 +121,10 @@ def emit_setup(a, split=False):
     emit_vdp_reg(a, 25, 0x00)
 
     emit_palette(a, 1, 0, 7, 0)          # green background/dot
-    emit_palette(a, 15, 7, 7, 7)         # white foreground
+    if block_pattern:
+        emit_palette(a, 15, 0, 0, 0)     # black block (HD31-safe)
+    else:
+        emit_palette(a, 15, 7, 7, 7)     # white foreground
     emit_palette(a, 2, 7, 0, 0)          # red
 
     emit_vdp_addr(a, 0x0000)
@@ -165,7 +168,7 @@ def build(path, split, block_pattern=False):
         a.label("forever")
         a.jr("forever")
 
-    emit_setup(a, split)
+    emit_setup(a, split, block_pattern)
     emit_copy_to_vram(a, "pattern_data", 2048,
                       "copy_patterns", "copy_patterns_loop")
     emit_copy_to_vram(a, "name_data", 32 * 24,
