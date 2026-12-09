@@ -525,6 +525,45 @@ static void command_logical_pixel(V9938 *v, unsigned mode,
 					  ((result & colorMask) << shift));
 }
 
+static unsigned command_initial_ny(const V9938 *v)
+{
+	unsigned ny = v->reg[42] | ((unsigned)(v->reg[43] & 3) << 8);
+	return ny ? ny : 1024;
+}
+
+static void command_update_sy(V9938 *v, unsigned sy)
+{
+	v->reg[34] = (uint8_t)sy;
+	v->reg[35] = (uint8_t)((sy >> 8) & 3);
+}
+
+static void command_update_dy(V9938 *v, unsigned dy)
+{
+	v->reg[38] = (uint8_t)dy;
+	v->reg[39] = (uint8_t)((dy >> 8) & 3);
+}
+
+static void command_update_ny(V9938 *v, unsigned ny)
+{
+	v->reg[42] = (uint8_t)ny;
+	v->reg[43] = (uint8_t)((ny >> 8) & 3);
+}
+
+/* The CPU-visible command registers are updated as the command advances
+ * (blueMSX vdpCmd->DY/SY/NY, openMSX VDPCmdEngine). NX and SX/DX keep their
+ * programmed values. */
+static void transfer_update_registers(V9938 *v)
+{
+	unsigned rows = v->transferRowN;
+	unsigned ny = (v->transferNy - rows) & 0x3FF;
+	unsigned y = v->transferY + rows * v->transferStepY;
+	if (v->transferCommand == 0xA0)
+		command_update_sy(v, y);
+	else
+		command_update_dy(v, y);
+	command_update_ny(v, ny);
+}
+
 static void command_finish(V9938 *v)
 {
 #ifdef V9938_TRACE
@@ -532,9 +571,17 @@ static void command_finish(V9938 *v)
 #endif
 	v->transferActive = 0;
 	v->commandBusy = 0;
+	v->commandCm = 0;
 	/* S#2 CE (command executing). TR is left set: the reference clears it
 	 * only on an S#7 colour read, not when the command completes. */
 	v->status[2] &= (uint8_t)~0x01;
+}
+
+/* blueMSX vdpCmdPeek: R#46 reads LO plus the command high nibble while it is
+ * executing; completion/abort leaves CM=0 (openMSX reports CMD=0). */
+static uint8_t command_reg46_read(const V9938 *v)
+{
+	return (uint8_t)((v->commandCm << 4) | v->commandLo);
 }
 
 static void sync_d0_command_busy(V9938 *v)
@@ -634,6 +681,7 @@ static void command_color_write(V9938 *v, uint8_t data)
 	{
 		if (++v->transferRowN >= v->transferRemainingY)
 		{
+			transfer_update_registers(v);
 			command_finish(v);
 			return;
 		}
@@ -673,6 +721,7 @@ static void lmcm_consume(V9938 *v)
 	{
 		if (++v->transferRowN >= v->transferRemainingY)
 		{
+			transfer_update_registers(v);
 			command_finish(v);
 			return;
 		}
@@ -707,6 +756,9 @@ static void command_start(V9938 *v, uint8_t command)
 	{
 		v->status[2] |= 0x01;
 		v->status[7] = pixel_get(v, mode, sx, sy);
+		/* The colour read is also visible through CL (R#44), matching
+		 * blueMSX vdpCmdSetCommand and openMSX executePoint. */
+		v->reg[44] = v->status[7];
 		command_finish(v);
 		return;
 	}
@@ -804,6 +856,7 @@ static void command_start(V9938 *v, uint8_t command)
 					break;
 			}
 		}
+		command_update_dy(v, (unsigned)y);
 		command_finish(v);
 		return;
 	}
@@ -811,6 +864,7 @@ static void command_start(V9938 *v, uint8_t command)
 	{
 		unsigned nx = command_pixel_width(v, dx, sx, op);
 		unsigned ny = command_pixel_height(v, dy, sy, op);
+		unsigned initialNy = command_initial_ny(v);
 		int stepX = (v->reg[45] & 0x04) ? -1 : 1;
 		int stepY = (v->reg[45] & 0x08) ? -1 : 1;
 #ifdef V9938_TRACE
@@ -834,12 +888,17 @@ static void command_start(V9938 *v, uint8_t command)
 					      command & 0x0F);
 			}
 		}
+		command_update_dy(v, dy + ny * stepY);
+		if (op == 0x90)
+			command_update_sy(v, sy + ny * stepY);
+		command_update_ny(v, initialNy - ny);
 		return;
 	}
 	if (op == 0xB0)
 	{
 		unsigned nx = command_pixel_width(v, dx, sx, op);
 		unsigned ny = command_pixel_height(v, dy, sy, op);
+		v->transferNy = (uint16_t)command_initial_ny(v);
 		v->transferCommand = (uint8_t)op;
 		v->transferOp = (uint8_t)(command & 0x0F);
 		v->transferMode = (uint8_t)mode;
@@ -867,6 +926,7 @@ static void command_start(V9938 *v, uint8_t command)
 		 * the command spans from DX to the horizontal edge in DIX direction. */
 		unsigned nx = command_y_width(v, dx, mode);
 		unsigned ny = command_height(v, dy, sy, op);
+		unsigned initialNy = command_initial_ny(v);
 		unsigned ppb = command_pixels_per_byte(mode);
 		int stepX = (v->reg[45] & 0x04) ? -(int)ppb : (int)ppb;
 		int stepY = (v->reg[45] & 0x08) ? -1 : 1;
@@ -884,6 +944,9 @@ static void command_start(V9938 *v, uint8_t command)
 						v->vram[src & command_read_mask(v)];
 			}
 		}
+		command_update_sy(v, sy + ny * stepY);
+		command_update_dy(v, dy + ny * stepY);
+		command_update_ny(v, initialNy - ny);
 		command_finish(v);
 		return;
 	}
@@ -892,6 +955,7 @@ static void command_start(V9938 *v, uint8_t command)
 	{
 		unsigned nx = command_pixel_width(v, sx, sx, op);
 		unsigned ny = command_pixel_height(v, sy, sy, op);
+		v->transferNy = (uint16_t)command_initial_ny(v);
 		v->transferCommand = (uint8_t)op;
 		v->transferOp = (uint8_t)(command & 0x0F);
 		v->transferMode = (uint8_t)mode;
@@ -916,6 +980,8 @@ static void command_start(V9938 *v, uint8_t command)
 	unsigned ppb = command_pixels_per_byte(mode);
 	unsigned nx = command_byte_width(v, mode);
 	unsigned ny = command_height(v, dy, sy, op);
+	unsigned initialNy = command_initial_ny(v);
+	v->transferNy = (uint16_t)initialNy;
 	v->transferCommand = (uint8_t)op;
 	v->transferOp = command & 0x0F;
 	v->transferMode = (uint8_t)mode;
@@ -962,6 +1028,17 @@ static void command_start(V9938 *v, uint8_t command)
 				v->vram[dst] = v->reg[44];
 			}
 		}
+	}
+	if (op == 0xC0)
+	{
+		command_update_dy(v, dy + ny * v->transferStepY);
+		command_update_ny(v, initialNy - ny);
+	}
+	else if (op == 0xD0)
+	{
+		command_update_sy(v, sy + ny * v->transferStepY);
+		command_update_dy(v, dy + ny * v->transferStepY);
+		command_update_ny(v, initialNy - ny);
 	}
 #ifdef V9938_DIAGNOSTIC_TIMED_D0_CE
 	if (op == 0xD0 && nx && ny)
@@ -1384,7 +1461,7 @@ void v9938_destroy(V9938 *v) { free(v); }
 uint8_t v9938_read(V9938 *v, unsigned addr)
 {
     if (!v) return 0xFF;
-    if (addr < 64) return v->reg[addr];
+    if (addr < 64) return addr == 46 ? command_reg46_read(v) : v->reg[addr];
     if (addr >= 0x98 && addr <= 0x9F) return v9938_read_port(v, addr);
     return 0xFF;
 }
@@ -1427,6 +1504,9 @@ void v9938_write(V9938 *v, unsigned addr, uint8_t data)
 		{
 			record_command(v, data);
 			command_start(v, data);
+			v->commandLo = data & 0x0F;
+			v->commandCm = (v->transferActive || v->commandBusy)
+				? (data >> 4) : 0;
 		}
 	}
     else if (addr >= 0x98 && addr <= 0x9F) v9938_write_port(v, addr, data);
@@ -1493,7 +1573,7 @@ uint8_t v9938_read_port(V9938 *v, unsigned port)
         return 0xFF;
     default: {
         unsigned reg = v->reg[17] & 0x3F;
-        uint8_t value = v->reg[reg];
+        uint8_t value = reg == 46 ? command_reg46_read(v) : v->reg[reg];
         /* LMCM hands one pixel to the CPU per read of R#44 through the
          * indirect port; the read clears TR and prepares the next pixel. */
         if (reg == 44 && v->transferActive &&

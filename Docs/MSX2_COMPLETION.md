@@ -248,7 +248,13 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       extents now match the reference: NX/PPB == 0 means a full line, and an
       out-of-range DX/SX processes one element instead of underflowing.
       Host-tested; hardware verification pending.
-- [ ] Completion-register updates, CL/R#44/S#7 consistency and abort behavior.
+- [x] Completion-register updates, CL/R#44/S#7 consistency and abort
+      behavior. Completed commands update SY/DY/NY as the reference does
+      (LMMV/HMMV/LMMC/HMMC: DY/NY; LMMM/HMMM/YMMM: SY/DY/NY; LMCM: SY/NY;
+      LINE: DY), while NX and SX/DX keep their programmed values. POINT sets
+      CL (R#44) as well as S#7, and an S#7 read clears TR. R#46 reads LO plus
+      CM while a transfer is active and LO after completion/abort; CMD=0
+      aborts the active command. Host-tested; hardware verification pending.
 - [ ] Incremental time-driven execution with CE/TR/backpressure, display and
       sprite contention; delaying CE after instantaneous writes is insufficient.
 - [ ] S#0 F latch independent of IE0; enable changes recompute interrupt line.
@@ -297,9 +303,9 @@ CC grouping/leading CC/transparent priority, IC/CC collisions and ninth-sprite
 status, 16x16 quadrants, EC/magnification, and latch cancellation. The raster
 suite checks VBlank carry and page/scroll splits; `vdp_command_test.c` covers
 the command engine across SCREEN 5-8, logical operations, zero extents,
-clipping, overlap and argument bits. Add boundary and negative cases for every
-new device behavior; a test preserving an old incorrect assumption is not a
-reference oracle.
+clipping, overlap, argument bits, completion registers, CL/S#7 and abort.
+Add boundary and negative cases for every new device behavior; a test
+preserving an old incorrect assumption is not a reference oracle.
 
 For game validation, capture matching state and inspect real gameplay. Compare
 physical VRAM/palette/registers first, then reference rendering of those same
@@ -312,6 +318,26 @@ results separate in reports.
 ## Verification record
 
 ### 2026-12-09
+
+- Command completion/CL/abort: `src/chips/vdp/v9938.c` now updates the
+  CPU-visible command registers as commands advance (blueMSX
+  `vdpCmd->SY/DY/NY`, openMSX `VDPCmdEngine`): LMMV/HMMV/LMMC/HMMC update
+  DY/NY, LMMM/HMMM/YMMM update SY/DY/NY, LMCM updates SY/NY, and LINE
+  updates DY only; NX and SX/DX keep their programmed values. Updates are
+  masked to 10 bits and use the clipped row count (NY = initial NY - rows).
+  POINT now sets both S#7 and CL (R#44) (blueMSX `vdpCmdSetCommand`, openMSX
+  `executePoint`), and reading S#7 clears TR. R#46 readback returns LO plus
+  CM while a transfer is active and LO after completion/abort (blueMSX
+  `vdpCmdPeek`); CMD=0 aborts the active command and clears CE/CM. The
+  existing LMMM test now reprograms SY/DY/NY between commands because the
+  reference updates them. New regressions in `host-test/vdp_command_test.c`:
+  `test_point_cl_and_s7`, `test_completion_registers`,
+  `test_transfer_completion_registers`, `test_command_readback_and_abort`.
+  `bash host-test/run_v9938_test.sh` (normal + ASan/UBSan),
+  `run_vdp_test_rom_test.sh` (normal + ASan/UBSan), MSX1/MSX2 boot, Coleco,
+  framebuffer blit, Circle FAT path and frame pacer tests pass. Pi 3
+  `make -C src/app RASPPI=3` passes (`msx.img` 588,968 bytes,
+  `_end=0x001af0e0 <= 0x208000`). Hardware verification pending.
 
 - Command engine coverage: new `host-test/vdp_command_test.c` (added to
   `run_v9938_test.sh`) exercises PSET/POINT in SCREEN 5-8, LMMV with all 16

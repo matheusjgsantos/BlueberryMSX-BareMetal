@@ -114,6 +114,14 @@ typedef struct {
     uint8_t commandColor;
     uint8_t commandBusy;
     uint32_t commandBusyUntil;
+    /* R#46 readback: LO is the low nibble of the last command, CM the high
+     * nibble while it is executing (zero once done/aborted), matching
+     * blueMSX vdpCmdPeek. */
+    uint8_t commandLo;
+    uint8_t commandCm;
+    /* Initial NY for a CPU-transfer command, so completion can report the
+     * remaining NY register value. */
+    uint16_t transferNy;
     /* R#19 line (H-blank) interrupt: latched when the beam reaches the
      * selected line, reported and acknowledged by reading S#1 bit 0. */
     uint8_t hintPending;

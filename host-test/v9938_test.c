@@ -633,6 +633,12 @@ static void test_v9938_screen5_hmmv_hmmc_hmmm(void)
     write_register(vdp, 46, 0x98);
     assert(vram[7 * 128 + 10] == 0xBD);
     vram[6 * 128 + 10] = 0x06; /* transparent zero, copy color six */
+    /* The previous LMMM advanced SY/DY and cleared NY (reference
+     * completion-register behavior), so reprogram the coordinates. */
+    write_register(vdp, 32, 20); write_register(vdp, 34, 6);
+    write_register(vdp, 36, 20); write_register(vdp, 38, 7);
+    write_register(vdp, 40, 2);  write_register(vdp, 42, 1);
+    write_register(vdp, 45, 0);
     write_register(vdp, 46, 0x98);
     assert(vram[7 * 128 + 10] == 0xB6);
 

@@ -337,6 +337,169 @@ static void test_lmcm_clipping(void)
     puts("PASS: LMCM DIY clipping");
 }
 
+
+static void test_point_cl_and_s7(void)
+{
+    V9938 *v = make_mode(0);
+    put_pixel(v, 0, 7, 4, 0xA);
+    set_cmd(v, 7, 4, 0, 0, 1, 1, 0, 0);
+    cmd(v, 0x40);
+    assert(v->status[7] == 0xA);
+    assert(v->reg[44] == 0xA);
+    assert(v9938_read(v, 44) == 0xA);
+    /* S#7 read clears TR, as blueMSX vdpGetColor / openMSX readStatusReg. */
+    v->status[2] |= 0x80;
+    reg(v, 15, 7);
+    assert(v9938_read_port(v, 0x99) == 0xA);
+    assert(!(v->status[2] & 0x80));
+    v9938_destroy(v);
+    puts("PASS: POINT updates CL/R#44 and S#7, and S#7 clears TR");
+}
+
+static void test_completion_registers(void)
+{
+    /* LMMV: DY advances by the row count, NY reaches zero. */
+    V9938 *v = make_mode(0);
+    set_cmd(v, 0, 0, 10, 5, 2, 3, 7, 0);
+    cmd(v, 0x80);
+    assert(v->reg[38] == 8);
+    assert(v->reg[39] == 0);
+    assert(v->reg[42] == 0);
+    assert(v->reg[36] == 10); /* DX unchanged */
+    assert(v->reg[40] == 2);  /* NX unchanged */
+    v9938_destroy(v);
+
+    /* LMMV with DIY clipping: 10 NY clipped to 3 rows, NY=7. */
+    v = make_mode(0);
+    set_cmd(v, 0, 0, 10, 2, 2, 10, 7, 0x08);
+    cmd(v, 0x80);
+    assert(v->reg[38] == 0xFF);
+    assert(v->reg[39] == 3);
+    assert(v->reg[42] == 7);
+    v9938_destroy(v);
+
+    /* LMMM advances both source and destination Y. */
+    v = make_mode(0);
+    set_cmd(v, 1, 2, 10, 5, 2, 3, 0, 0);
+    cmd(v, 0x90);
+    assert(v->reg[34] == 5);
+    assert(v->reg[38] == 8);
+    assert(v->reg[42] == 0);
+    assert(v->reg[32] == 1);
+    assert(v->reg[36] == 10);
+    v9938_destroy(v);
+
+    /* HMMV and HMMM update the same completion registers. */
+    v = make_mode(0);
+    set_cmd(v, 0, 0, 10, 5, 2, 3, 0xA5, 0);
+    cmd(v, 0xC0);
+    assert(v->reg[38] == 8);
+    assert(v->reg[42] == 0);
+    v9938_destroy(v);
+
+    v = make_mode(0);
+    set_cmd(v, 1, 2, 10, 5, 2, 3, 0, 0);
+    cmd(v, 0xD0);
+    assert(v->reg[34] == 5);
+    assert(v->reg[38] == 8);
+    assert(v->reg[42] == 0);
+    v9938_destroy(v);
+
+    /* YMMM advances both Y coordinates. */
+    v = make_mode(0);
+    set_cmd(v, 0, 20, 10, 30, 0, 3, 0, 0);
+    cmd(v, 0xE0);
+    assert(v->reg[34] == 23);
+    assert(v->reg[38] == 33);
+    assert(v->reg[42] == 0);
+    v9938_destroy(v);
+
+    /* LINE updates DY only; DX is preserved. */
+    v = make_mode(0);
+    set_cmd(v, 0, 0, 10, 20, 10, 0, 7, 0);
+    cmd(v, 0x70);
+    assert(v->reg[38] == 20);
+    assert(v->reg[36] == 10);
+    v9938_destroy(v);
+
+    v = make_mode(0);
+    set_cmd(v, 0, 0, 0, 30, 16, 16, 9, 0);
+    cmd(v, 0x70);
+    assert(v->reg[38] == 46);
+    v9938_destroy(v);
+    puts("PASS: completion updates SY/DY/NY and preserves NX/SX/DX");
+}
+
+static void test_transfer_completion_registers(void)
+{
+    /* LMMC with DIY clipping: 10 NY clipped to 3 rows, NY=7. */
+    V9938 *v = make_mode(0);
+    set_cmd(v, 0, 0, 8, 6, 1, 10, 0, 0x08);
+    cmd(v, 0xB0);
+    reg(v, 17, 0x80 | 44);
+    for (unsigned i = 0; i < 7; i++)
+        v9938_write_port(v, 0x9B, 0x0A);
+    assert(v->reg[38] == 0xFF);
+    assert(v->reg[39] == 3);
+    assert(v->reg[42] == 3);
+    assert(!(v->status[2] & 0x01));
+    v9938_destroy(v);
+
+    /* HMMC uses the same completion registers. */
+    v = make_mode(0);
+    set_cmd(v, 0, 0, 16, 6, 2, 10, 0, 0x08);
+    cmd(v, 0xF0);
+    reg(v, 17, 0x80 | 44);
+    for (unsigned i = 0; i < 7; i++)
+        v9938_write_port(v, 0x9B, 0x5A);
+    assert(v->reg[38] == 0xFF);
+    assert(v->reg[39] == 3);
+    assert(v->reg[42] == 3);
+    v9938_destroy(v);
+
+    /* LMCM updates source Y. */
+    v = make_mode(0);
+    for (unsigned x = 0; x < 4; x++) put_pixel(v, 0, x, 2, (uint8_t)(x + 1));
+    set_cmd(v, 0, 2, 0, 0, 1, 10, 0, 0x08);
+    cmd(v, 0xA0);
+    reg(v, 17, 0x80 | 44);
+    (void)v9938_read_port(v, 0x9B);
+    (void)v9938_read_port(v, 0x9B);
+    (void)v9938_read_port(v, 0x9B);
+    assert(v->reg[34] == 0xFF);
+    assert(v->reg[35] == 3);
+    assert(v->reg[42] == 7);
+    assert(!(v->status[2] & 0x01));
+    v9938_destroy(v);
+    puts("PASS: LMMC/HMMC/LMCM completion registers");
+}
+
+static void test_command_readback_and_abort(void)
+{
+    V9938 *v = make_mode(0);
+    set_cmd(v, 0, 0, 10, 10, 1, 1, 3, 0);
+    cmd(v, 0x84); /* LMMV NOT, LO=4; command completes immediately. */
+    assert(v9938_read(v, 46) == 0x04);
+
+    /* Start an LMMC transfer and check CM while it is active. */
+    set_cmd(v, 0, 0, 8, 6, 4, 1, 0, 0);
+    cmd(v, 0xB0);
+    assert(v9938_read(v, 46) == 0xB0);
+    reg(v, 17, 46);
+    assert(v9938_read_port(v, 0x9B) == 0xB0);
+
+    /* CMD=0 aborts: CE and CM clear, further R#44 writes do not touch VRAM. */
+    cmd(v, 0x00);
+    assert(!(v->status[2] & 0x01));
+    assert(v9938_read(v, 46) == 0x00);
+    uint8_t before = v->vram[t_pixel_addr(0, 8, 6)];
+    reg(v, 17, 0x80 | 44);
+    v9938_write_port(v, 0x9B, 0x0F);
+    assert(v->vram[t_pixel_addr(0, 8, 6)] == before);
+    v9938_destroy(v);
+    puts("PASS: R#46 CM/LO readback and abort behavior");
+}
+
 int main(void)
 {
     test_pset_point_all_modes();
@@ -346,6 +509,10 @@ int main(void)
     test_byte_extents_and_clipping();
     test_lmmc_hmmc_all_modes();
     test_lmcm_clipping();
+    test_point_cl_and_s7();
+    test_completion_registers();
+    test_transfer_completion_registers();
+    test_command_readback_and_abort();
     printf("vdp_command_test: all checks passed\n");
     return 0;
 }
