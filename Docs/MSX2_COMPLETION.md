@@ -201,7 +201,17 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       `test_midframe_mode_split`, `test_midframe_palette_split`). **Still
       open:** external superimposition and hardware
       verification. Do not mark the combined checklist item complete yet.
-- [ ] Tile-table masking/vertical scroll, R#18 set-adjust and border placement.
+- [x] Tile-table masking/vertical scroll, R#18 set-adjust and border
+      placement. Legacy GRAPHIC1/2/3 and MULTICOLOR now apply R#23 with an
+      8-bit line counter to both the name row and the pattern/colour row,
+      with 10-bit name-table windows and R#3/R#4 8 KiB table masks; R#25 bit
+      0 clears name-table bit 15. R#18's high nibble is the vertical
+      set-adjust (`(R#18 >> 4) ^ 7`, matching openMSX) and moves both the
+      active-area origin and the R#19 line interrupt; its low nibble only
+      shifts the border/active area horizontally within the full frame,
+      which the active-area-only renderer does not model. TEXT1/TEXT2
+      retain their 8-dot borders. Host-tested; hardware verification
+      pending.
 - [ ] R#9 interlace and even/odd page selection, field status and output.
 - [ ] NTSC/PAL frame timing/pacing and beam/status consistency.
 
@@ -275,6 +285,29 @@ results separate in reports.
 ## Verification record
 
 ### 2026-12-09
+
+- Legacy vertical scroll and table masks: the TMS9918 adapter now applies
+  R#23 to GRAPHIC1/2 and MULTICOLOR with an 8-bit line counter
+  (`(y + R#23) & 0xFF`) for both the name row and the pattern/colour row,
+  and GRAPHIC3 (`render_graphic3_line`) does the same. Name-table indices
+  are masked to the 10-bit window, R#25 bit 0 clears name-table bit 15, and
+  GRAPHIC2/3 pattern/colour addresses use the blueMSX R#3/R#4 8 KiB masks
+  (low bits mask the quarter). `render_legacy_line` now copies R#23 (and
+  R#18) into the adapter; previously the adapter always saw scroll 0.
+  R#18's high nibble vertical set-adjust was already implemented and is now
+  covered by a line-interrupt timing regression (`(R#18 >> 4) ^ 7` matches
+  openMSX `getVerticalAdjust()`). New host tests in
+  `host-test/vdp_raster_split_test.c`:
+  `test_legacy_vertical_scroll` (bands, 8-bit wrap, mid-frame split),
+  `test_graphic2_vertical_scroll_and_masks` (quarter selection, R#3/R#4
+  masks, R#25 name base), `test_multicolor_vertical_scroll`,
+  `test_graphic3_vertical_scroll`, and `test_r18_vertical_set_adjust`.
+  `bash host-test/run_v9938_test.sh` (normal + ASan/UBSan),
+  `run_vdp_test_rom_test.sh` (normal + ASan/UBSan), MSX1/MSX2 boot, Coleco,
+  framebuffer blit and Circle FAT path suites pass. Pi 3
+  `make -C src/app RASPPI=3` passes (`msx.img` 587,176 bytes,
+  `_end=0x001ae9e0 <= 0x208000`). Hardware verification of the scroll
+  changes is pending.
 
 - Legacy 212-line scanout: `v9938_render()` previously capped legacy
   SCREEN 1-3 output at 192 rows even when R#9 bit 7 selected 212 lines, and

@@ -1048,9 +1048,11 @@ static void render_graphic3_line(V9938 *v, const V9938_LineState *ls,
 	unsigned patternBase = ((unsigned)ls->r4 << 11) | 0x7FF;
 
 	/* Graphic 3 (MSX SCREEN 4) uses the Graphic 2 character tables, but
-	 * without the three-screen color/pattern split: each table is 8 KiB. */
-	unsigned tileRow = y >> 3;
-	unsigned rowInTile = y & 7;
+	 * without the three-screen color/pattern split: each table is 8 KiB.
+	 * R#23 scrolls the whole tile plane (blueMSX RefreshLine4). */
+	unsigned sy = (y + ls->r23) & 0xFF;
+	unsigned tileRow = sy >> 3;
+	unsigned rowInTile = sy & 7;
 	uint32_t *line = out + y * pitch;
 	if (!(ls->r1 & 0x40)) {
 		uint32_t bg = backdrop_color(ls->palette, 0x08, ls->r7, 0);
@@ -1059,7 +1061,7 @@ static void render_graphic3_line(V9938 *v, const V9938_LineState *ls,
 	}
 		for (unsigned col = 0; col < 32; col++)
 		{
-			unsigned nameAddress = (nameBase + tileRow * 32 + col) & mask;
+			unsigned nameAddress = (nameBase + ((tileRow * 32 + col) & 0x3FF)) & mask;
 			unsigned character = v->vram[nameAddress];
 			unsigned offset = ((tileRow >> 3) << 11) + character * 8 + rowInTile;
 			unsigned patternAddress = ((patternBase & 0x1E000) |
@@ -1146,6 +1148,8 @@ static void render_legacy_line(V9938 *v, const V9938_LineState *ls,
     legacy.reg[8] = ls->r8;
     legacy.reg[10] = ls->r10;
     legacy.reg[11] = ls->r11;
+    legacy.reg[18] = ls->r18;
+    legacy.reg[23] = ls->r23;
     legacy.reg[25] = ls->r25;
     legacy.status = (UInt8)(v->status[0] & 0x7F);
     legacy.irq = (v->status[0] & 0x80) ? 1 : 0;

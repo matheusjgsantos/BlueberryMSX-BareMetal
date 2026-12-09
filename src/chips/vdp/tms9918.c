@@ -203,24 +203,27 @@ static void render_graphics1(const TMS9918 *vdp, uint32_t *out, int pitch,
                              int backdrop, int y0, int y1) {
     const int cols = 32;
     const UInt32 mask = vdp->vram_size - 1;
-    for (int row = y0 >> 3; row < ((y1 + 7) >> 3); row++) {
+    const unsigned scroll = vdp->reg[23];
+    for (int y = y0; y < y1; y++) {
+        /* V9938 non-text modes scroll the whole tile plane in 8-bit line
+         * space (openMSX PixelRenderer: displayY + verticalScroll, then
+         * displayY &= 255; blueMSX RefreshLine1 adds vdpVScroll). */
+        int sy = (y + (int)scroll) & 0xFF;
+        int row = sy >> 3;
+        int py = sy & 7;
         for (int col = 0; col < cols; col++) {
-            UInt8 ch = vdp->vram[(name_ba + (UInt16)(row * cols + col)) & mask];
+            UInt8 ch = vdp->vram[(name_ba + (UInt32)((row * cols + col) & 0x3FF)) & mask];
             /* Graphics1 color table: one byte per 8 chars, high nibble = fg. */
             UInt8 color = vdp->vram[(col_ba + (UInt16)(ch >> 3)) & mask];
             int fg = (color >> 4) & 0x0F;
             int bg = color & 0x0F;
             if (fg == 0) fg = backdrop;   /* transparent -> backdrop */
             if (bg == 0) bg = backdrop;
-            for (int py = 0; py < 8; py++) {
-                int y = row * 8 + py;
-                if (y < y0 || y >= y1) continue;
-                UInt8 byte = vdp->vram[(pat_ba + (UInt16)(ch * 8 + py)) & mask];
-                uint32_t *line = out + y * pitch;
-                for (int px = 0; px < 8; px++) {
-                    int c = (byte & (0x80u >> px)) ? fg : bg;
-                    line[col * 8 + px] = TMS_PAL(vdp)[c & 0x0F];
-                }
+            UInt8 byte = vdp->vram[(pat_ba + (UInt16)(ch * 8 + py)) & mask];
+            uint32_t *line = out + y * pitch;
+            for (int px = 0; px < 8; px++) {
+                int c = (byte & (0x80u >> px)) ? fg : bg;
+                line[col * 8 + px] = TMS_PAL(vdp)[c & 0x0F];
             }
         }
     }
@@ -245,31 +248,33 @@ static void render_graphics2(const TMS9918 *vdp, uint32_t *out, int pitch,
     const UInt32 pat_eff = vdp->extended_vram
         ? (((UInt32)reg4 << 11) | 0x7FF) & mask
         : ((((UInt32)reg4 << 11) | (((UInt32)reg3 & 0x1F) << 6) | 0x003F) & mask);
-    for (int row = y0 >> 3; row < ((y1 + 7) >> 3); row++) {
+    const unsigned scroll = vdp->reg[23];
+    for (int y = y0; y < y1; y++) {
+        /* R#23 scrolls both the name row and the pattern/colour row; the
+         * line wraps at 256 (blueMSX RefreshLine2 / openMSX PixelRenderer). */
+        int sy = (y + (int)scroll) & 0xFF;
+        int row = sy >> 3;
+        int py = sy & 7;
         for (int col = 0; col < cols; col++) {
             /* openMSX renderGraphic2 (CharacterConverter.cc):
-             *   quarter8 = (((line / 8) * 32) & ~0xFF) * 8   -> (row / 8) << 11
-             *   line7    = line & 7                          -> py
+             *   quarter8 = (((line / 8) * 32) & ~0xFF) * 8   -> (line & 0xC0) << 5
+             *   line7    = line & 7
              * The color byte is indexed exactly like the pattern byte, i.e.
              * GRAPHICS 2 keeps one color byte per character *per scanline*, and
              * the three row-groups live in separate 0x800 regions. */
-            UInt32 ch = vdp->vram[(name_ba + (UInt32)(row * cols + col)) & mask];
-            for (int py = 0; py < 8; py++) {
-                int y = row * 8 + py;
-                if (y < y0 || y >= y1) continue;
-                UInt32 off = (((UInt32)(row >> 3) << 11) + ch * 8 + (unsigned)py);
-                UInt32 tableMask = vdp->extended_vram ? 0x1E000 : 0xE000;
-                UInt8 byte = vdp->vram[((pat_eff & tableMask) | (pat_eff & off)) & mask];
-                UInt8 color = vdp->vram[((col_eff & tableMask) | (col_eff & off)) & mask];
-                int fg = (color >> 4) & 0x0F;   /* high nibble = 1 pixels */
-                int bg = color & 0x0F;          /* low nibble = 0 pixels */
-                if (fg == 0) fg = backdrop;
-                if (bg == 0) bg = backdrop;
-                uint32_t *line = out + y * pitch;
-                for (int px = 0; px < 8; px++) {
-                    int c = (byte & (0x80u >> px)) ? fg : bg;
-                    line[col * 8 + px] = TMS_PAL(vdp)[c & 0x0F];
-                }
+            UInt32 ch = vdp->vram[(name_ba + (UInt32)((row * cols + col) & 0x3FF)) & mask];
+            UInt32 off = (((UInt32)(sy & 0xC0) << 5) + ch * 8 + (unsigned)py);
+            UInt32 tableMask = vdp->extended_vram ? 0x1E000 : 0xE000;
+            UInt8 byte = vdp->vram[((pat_eff & tableMask) | (pat_eff & off)) & mask];
+            UInt8 color = vdp->vram[((col_eff & tableMask) | (col_eff & off)) & mask];
+            int fg = (color >> 4) & 0x0F;   /* high nibble = 1 pixels */
+            int bg = color & 0x0F;          /* low nibble = 0 pixels */
+            if (fg == 0) fg = backdrop;
+            if (bg == 0) bg = backdrop;
+            uint32_t *line = out + y * pitch;
+            for (int px = 0; px < 8; px++) {
+                int c = (byte & (0x80u >> px)) ? fg : bg;
+                line[col * 8 + px] = TMS_PAL(vdp)[c & 0x0F];
             }
         }
     }
@@ -279,12 +284,16 @@ static void render_multicolor(const TMS9918 *vdp, uint32_t *out, int pitch,
                               UInt32 name_ba, UInt32 pat_ba, int backdrop,
                               int y0, int y1) {
     const UInt32 mask = vdp->vram_size - 1;
+    const unsigned scroll = vdp->reg[23];
     for (int line = y0; line < y1; line++) {
+        /* R#23 scrolls the name row and the 4-line pattern row together
+         * (blueMSX RefreshLine3 / openMSX renderMultiHelper). */
+        int sy = (line + (int)scroll) & 0xFF;
         uint32_t *dst = out + line * pitch;
-        int nameRow = line / 8;
-        int patRow = (line / 4) & 7;
+        int nameRow = sy >> 3;
+        int patRow = (sy >> 2) & 7;
         for (int col = 0; col < 64; col++) {
-            UInt8 ch = vdp->vram[(name_ba + (UInt32)(nameRow * 32 + (col / 2))) & mask];
+            UInt8 ch = vdp->vram[(name_ba + (UInt32)((nameRow * 32 + (col / 2)) & 0x3FF)) & mask];
             UInt8 byte = vdp->vram[(pat_ba + (UInt32)(ch * 8 + patRow)) & mask];
             int cl = byte & 0x0F;            /* lower nibble = left block */
             int cr = (byte >> 4) & 0x0F;     /* upper nibble = right block */

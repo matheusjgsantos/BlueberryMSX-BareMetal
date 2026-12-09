@@ -623,6 +623,302 @@ static void test_legacy_212_line_mode(void)
     v9938_destroy(v);
 }
 
+static void set_graphic1_regs(V9938 *vdp)
+{
+    write_register(vdp, 0, 0x00);
+    write_register(vdp, 1, 0x40);  /* display on, 8x8 sprites */
+    write_register(vdp, 2, 0x04);  /* name table 0x1000 */
+    write_register(vdp, 3, 0x80);  /* colour table 0x2000 */
+    write_register(vdp, 4, 0x00);  /* pattern table 0x0000 */
+    write_register(vdp, 9, 0x80);  /* 212-line mode */
+    write_register(vdp, 10, 0x00);
+    write_register(vdp, 18, 0x00);
+    write_register(vdp, 23, 0x00);
+    write_register(vdp, 25, 0x00);
+    write_register(vdp, 7, 0x00);
+}
+
+static void set_graphic2_regs(V9938 *vdp)
+{
+    set_graphic1_regs(vdp);
+    write_register(vdp, 0, 0x02);  /* GRAPHIC2 */
+}
+
+/* GRAPHIC1 R#23 scroll moves the name row and glyph row together, wraps at
+ * 256 lines, and applies only from the raster line where it was written. */
+static void test_legacy_vertical_scroll(void)
+{
+    V9938 *v = v9938_create();
+    assert(v);
+    set_graphic1_regs(v);
+    memset(v->vram, 0, sizeof v->vram);
+
+    /* Every character is solid. The colour table gives each group of eight
+     * characters a distinct foreground colour, so each name row is one
+     * identifiable band. */
+    for (unsigned i = 0; i < 8 * 256; i++) v->vram[i] = 0xFF;
+    for (unsigned i = 0; i < 32; i++)
+        v->vram[0x2000 + i] = (uint8_t)(((15 - (i & 3)) << 4) | 1);
+    for (unsigned row = 0; row < 32; row++)
+        for (unsigned col = 0; col < 32; col++)
+            v->vram[0x1000 + row * 32 + col] = (uint8_t)(row * 8);
+    write_palette(v, 12, 0, 0, 7);   /* blue */
+    write_palette(v, 13, 0, 7, 0);   /* green */
+    write_palette(v, 14, 7, 0, 0);   /* red */
+    write_palette(v, 15, 7, 7, 7);   /* white */
+    write_register(v, 7, 0x01);
+
+    write_register(v, 23, 0);
+    v9938_frame_start(v);
+    render(v, s_a);
+    assert(s_a[0] == 0xFFFFFFu);         /* name row 0 -> colour 15 */
+    assert(s_a[8 * COLS] == 0xFF0000u);  /* name row 8 -> colour 14 */
+    assert(s_a[16 * COLS] == 0x00FF00u); /* name row 16 -> colour 13 */
+    assert(s_a[24 * COLS] == 0x0000FFu); /* name row 24 -> colour 12 */
+
+    /* Eight-line scroll: row 0 reads name row 8, row 8 reads name row 16,
+     * and so on. */
+    write_register(v, 23, 8);
+    v9938_frame_start(v);
+    render(v, s_b);
+    assert(s_b[0] == 0xFF0000u);
+    assert(s_b[8 * COLS] == 0x00FF00u);
+    assert(s_b[16 * COLS] == 0x0000FFu);
+    assert(s_b[24 * COLS] == 0xFFFFFFu);
+
+    /* The scroll is an 8-bit line counter: 255 shows source line 255,
+     * which is name row 31 (colour 12). */
+    write_register(v, 23, 255);
+    v9938_frame_start(v);
+    render(v, s_b);
+    assert(s_b[0] == 0x0000FFu);
+
+    /* A mid-frame scroll change affects only its suffix. */
+    write_register(v, 23, 0);
+    v9938_frame_start(v);
+    v9938_set_frame_time(v, 0, FRAME_TICKS);
+    v9938_set_frame_time(v, frame_time_for_raster(LINE_ZERO + 8), FRAME_TICKS);
+    write_register(v, 23, 8);
+    render(v, s_img);
+    for (unsigned y = 0; y < 32; y++) {
+        uint32_t expect = y < 8 ? 0xFFFFFFu :
+                          y < 16 ? 0x00FF00u :
+                          y < 24 ? 0x0000FFu : 0xFFFFFFu;
+        for (unsigned x = 0; x < COLS; x++)
+            assert(s_img[y * COLS + x] == expect);
+    }
+    v9938_destroy(v);
+}
+
+/* GRAPHIC2/3 use the same R#23 line counter for the name row, the 8 KiB
+ * pattern/colour quarter and the glyph row. R#3/R#4 low bits are table
+ * masks: clearing them forces the corresponding quarter to zero. */
+static void test_graphic2_vertical_scroll_and_masks(void)
+{
+    V9938 *v = v9938_create();
+    assert(v);
+    set_graphic2_regs(v);
+    memset(v->vram, 0, sizeof v->vram);
+
+    for (unsigned row = 0; row < 32; row++)
+        for (unsigned col = 0; col < 32; col++)
+            v->vram[0x1000 + row * 32 + col] = 0;
+    for (unsigned i = 0; i < 8; i++) {
+        v->vram[0x0000 + i] = 0x00;  /* quarter 0, char 0: empty */
+        v->vram[0x0008 + i] = 0xFF;  /* quarter 0, char 1: solid */
+        v->vram[0x0800 + i] = 0xFF;  /* quarter 1: solid */
+        v->vram[0x1000 + i] = 0xFF;  /* quarter 2: solid */
+    }
+    for (unsigned i = 0; i < 16; i++) v->vram[0x2000 + i] = 0xF1;
+    for (unsigned i = 0; i < 8; i++) v->vram[0x2800 + i] = 0x1F;
+    write_palette(v, 1, 0, 0, 7);    /* blue */
+    write_palette(v, 15, 7, 7, 7);   /* white */
+    write_register(v, 7, 0x01);
+
+    /* R#4=03 enables all four 8 KiB quarters. */
+    write_register(v, 4, 0x03);
+    write_register(v, 23, 0);
+    v9938_frame_start(v);
+    render(v, s_a);
+    assert(s_a[0] == 0x0000FFu);         /* quarter 0, empty -> bg */
+
+    write_register(v, 23, 64);           /* source line 64 = quarter 1 */
+    v9938_frame_start(v);
+    render(v, s_b);
+    assert(s_b[0] == 0xFFFFFFu);         /* quarter 1 pattern -> fg */
+
+    /* R#4=00 masks quarters 1-3 off: line 64 reads quarter 0 again. */
+    write_register(v, 4, 0x00);
+    v9938_frame_start(v);
+    render(v, s_b);
+    assert(s_b[0] == 0x0000FFu);
+
+    /* R#4=01 enables only quarters 0/1. */
+    write_register(v, 4, 0x01);
+    write_register(v, 23, 128);          /* source line 128 = quarter 2 */
+    v9938_frame_start(v);
+    render(v, s_b);
+    assert(s_b[0] == 0x0000FFu);
+    write_register(v, 4, 0x03);
+    v9938_frame_start(v);
+    render(v, s_b);
+    assert(s_b[0] == 0xFFFFFFu);
+
+    /* R#3 low bits mask the colour-table quarter the same way. */
+    write_register(v, 4, 0x03);
+    write_register(v, 23, 64);
+    write_register(v, 3, 0xA0);          /* colour quarter 1 enabled */
+    v9938_frame_start(v);
+    render(v, s_b);
+    assert(s_b[0] == 0x0000FFu);         /* colour 0x1F -> fg 1 = blue */
+    write_register(v, 3, 0x80);          /* colour quarter 1 masked off */
+    v9938_frame_start(v);
+    render(v, s_b);
+    assert(s_b[0] == 0xFFFFFFu);         /* colour 0xF1 -> fg 15 = white */
+
+    /* R#25 bit 0 clears name-table bit 15 (multi-page scrolling). */
+    write_register(v, 2, 0x20);          /* name base 0x8000 */
+    write_register(v, 25, 0x00);
+    for (unsigned i = 0; i < 32; i++) v->vram[0x8000 + i] = 1;
+    write_register(v, 4, 0x03);
+    write_register(v, 23, 0);
+    v9938_frame_start(v);
+    render(v, s_b);
+    assert(s_b[0] == 0xFFFFFFu);         /* char 1 from 0x8000 -> fg */
+    write_register(v, 25, 0x01);
+    v9938_frame_start(v);
+    render(v, s_b);
+    assert(s_b[0] == 0x0000FFu);         /* char 0 from 0x0000 -> bg */
+    v9938_destroy(v);
+}
+
+/* MULTICOLOR uses the same 8-bit R#23 line counter for the name row and
+ * the 4-line pattern row. */
+static void test_multicolor_vertical_scroll(void)
+{
+    V9938 *v = v9938_create();
+    assert(v);
+    set_graphic1_regs(v);
+    write_register(v, 1, 0x48);  /* display on, M2 = MULTICOLOR */
+    memset(v->vram, 0, sizeof v->vram);
+
+    for (unsigned row = 0; row < 32; row++)
+        for (unsigned col = 0; col < 32; col++)
+            v->vram[0x1000 + row * 32 + col] = (row & 1) ? 1 : 0;
+    for (unsigned i = 0; i < 8; i++) {
+        v->vram[0x0000 + i] = (i == 0) ? 0x21 : 0x43;
+        v->vram[0x0008 + i] = 0x65;
+    }
+    write_palette(v, 1, 0, 0, 7);    /* blue */
+    write_palette(v, 2, 7, 0, 0);    /* red */
+    write_palette(v, 3, 0, 7, 0);    /* green */
+    write_palette(v, 4, 7, 7, 7);    /* white */
+    write_palette(v, 5, 7, 7, 0);    /* yellow */
+    write_palette(v, 6, 7, 0, 7);    /* magenta */
+    write_palette(v, 7, 3, 3, 3);    /* grey */
+    write_palette(v, 8, 7, 4, 0);    /* orange */
+    write_register(v, 7, 0x01);
+
+    write_register(v, 23, 0);
+    v9938_frame_start(v);
+    render(v, s_a);
+    assert(s_a[0] == 0x0000FFu);         /* line 0, row 0 -> colour 1 */
+    assert(s_a[4] == 0xFF0000u);         /* right block -> colour 2 */
+    assert(s_a[4 * COLS] == 0x00FF00u);  /* line 4, pattern row 1 -> 0x43 */
+    assert(s_a[4 * COLS + 4] == 0xFFFFFFu);
+
+    write_register(v, 23, 4);
+    v9938_frame_start(v);
+    render(v, s_b);
+    assert(s_b[0] == 0x00FF00u);         /* line 4 of the same char row */
+    assert(s_b[4] == 0xFFFFFFu);
+    assert(s_b[4 * COLS] == 0xFFFF00u);  /* line 8, char 1, pattern row 0 */
+    assert(s_b[4 * COLS + 4] == 0xFF00FFu);
+    v9938_destroy(v);
+}
+
+/* GRAPHIC3 (SCREEN 4) also scrolls its 8 KiB pattern/colour tables with
+ * R#23 (blueMSX RefreshLine4). */
+static void test_graphic3_vertical_scroll(void)
+{
+    V9938 *v = v9938_create();
+    assert(v);
+    set_graphic1_regs(v);
+    write_register(v, 0, 0x04);  /* GRAPHIC3 / SCREEN 4 */
+    memset(v->vram, 0, sizeof v->vram);
+
+    for (unsigned row = 0; row < 32; row++)
+        for (unsigned col = 0; col < 32; col++)
+            v->vram[0x1000 + row * 32 + col] = (row & 1) ? 1 : 0;
+    for (unsigned i = 0; i < 8; i++) {
+        v->vram[0x0000 + i] = 0x00;
+        v->vram[0x0008 + i] = 0xFF;
+    }
+    for (unsigned i = 0; i < 32; i++) v->vram[0x2000 + i] = 0xF1;
+    write_palette(v, 1, 0, 0, 7);
+    write_palette(v, 15, 7, 7, 7);
+    write_register(v, 7, 0x01);
+
+    write_register(v, 23, 0);
+    v9938_frame_start(v);
+    render(v, s_a);
+    assert(s_a[0] == 0x0000FFu);
+    assert(s_a[8 * COLS] == 0xFFFFFFu);
+
+    write_register(v, 23, 8);
+    v9938_frame_start(v);
+    render(v, s_b);
+    assert(s_b[0] == 0xFFFFFFu);
+    assert(s_b[8 * COLS] == 0x0000FFu);
+    v9938_destroy(v);
+}
+
+static unsigned frame_time_for_line_with_base(unsigned line, unsigned base)
+{
+    unsigned offset = (line + V9938_FRAME_LINES - base) % V9938_FRAME_LINES;
+    return (offset * FRAME_TICKS + V9938_FRAME_LINES - 1) / V9938_FRAME_LINES;
+}
+
+/* R#18 high nibble is the vertical set-adjust: openMSX's
+ * getVerticalAdjust() is (R#18 >> 4) ^ 7, so 0 is neutral+7 and 7 is
+ * neutral. It moves both the active-area origin and the R#19 line
+ * interrupt. */
+static void test_r18_vertical_set_adjust(void)
+{
+    V9938 *v = v9938_create();
+    assert(v);
+    set_screen5_regs(v);  /* R#18=00 -> adjust 7 */
+    v9938_frame_start(v);
+    v9938_set_frame_time(v, 0, FRAME_TICKS);
+    unsigned line_adjust7 = v->currentLine;
+
+    write_register(v, 18, 0x70);  /* adjust 0 (neutral) */
+    v9938_frame_start(v);
+    v9938_set_frame_time(v, 0, FRAME_TICKS);
+    assert(v->currentLine == line_adjust7 - 7);
+
+    write_register(v, 0, 0x16);   /* IE1 on, SCREEN 5 mode bits */
+    write_register(v, 19, 100);
+    write_register(v, 23, 0);
+
+    write_register(v, 18, 0x00);  /* active origin 32, hint line 132 */
+    v9938_frame_start(v);
+    v->hintPending = 0;
+    v9938_set_frame_time(v, frame_time_for_line_with_base(131, 244), FRAME_TICKS);
+    assert(!v->hintPending);
+    v9938_set_frame_time(v, frame_time_for_line_with_base(132, 244), FRAME_TICKS);
+    assert(v->hintPending);
+
+    write_register(v, 18, 0x70);  /* active origin 25, hint line 125 */
+    v9938_frame_start(v);
+    v->hintPending = 0;
+    v9938_set_frame_time(v, frame_time_for_line_with_base(124, 237), FRAME_TICKS);
+    assert(!v->hintPending);
+    v9938_set_frame_time(v, frame_time_for_line_with_base(125, 237), FRAME_TICKS);
+    assert(v->hintPending);
+    v9938_destroy(v);
+}
+
 int main(void)
 {
     V9938 *vdp = v9938_create();
@@ -645,6 +941,11 @@ int main(void)
     test_midframe_mode_split();
     test_midframe_palette_split();
     test_legacy_212_line_mode();
+    test_legacy_vertical_scroll();
+    test_graphic2_vertical_scroll_and_masks();
+    test_multicolor_vertical_scroll();
+    test_graphic3_vertical_scroll();
+    test_r18_vertical_set_adjust();
 
     printf("vdp_raster_split_test: all checks passed\n");
     return 0;
