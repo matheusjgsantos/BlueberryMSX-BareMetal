@@ -697,6 +697,38 @@ static void test_status_collision_and_irq_persistence(void)
     puts("PASS: S#3-6 collision coordinates/clear and INT after status reads");
 }
 
+
+static void test_beam_time_sprite_status(void)
+{
+    V9938 *v = setup(0);
+    /* Two overlapping sprites at active line 50 (SAT Y=49). */
+    sprite(v, 0, 49, 10, 5, 0x80, 0);
+    sprite(v, 1, 49, 10, 6, 0x80, 0);
+    store(v, 0x608, 216, 0);
+    v->status[0] = 0;
+    v->status[3] = v->status[4] = v->status[5] = v->status[6] = 0;
+
+    v9938_frame_start(v);
+    /* display_line_zero = 42 in 192-line NTSC; frame time zero is line
+     * 42+192 = 234, so line 92 is active row 50. */
+    unsigned offset = (92 + 262 - 234) % 262;
+    unsigned elapsed = (offset * 357954u + 261) / 262;
+    v9938_set_frame_time(v, elapsed, 357954);
+    assert(v->currentLine == 92);
+    assert(v->status[0] & 0x20); /* collision evaluated by the beam */
+    assert(v->spriteStatusEvaluated);
+
+    /* Reading S#0 clears the collision flag; rendering the frame must not
+     * re-evaluate sprites and set it again. */
+    reg(v, 15, 0);
+    (void)v9938_read_port(v, 0x99);
+    assert(!(v->status[0] & 0x20));
+    draw(v);
+    assert(!(v->status[0] & 0x20));
+    v9938_destroy(v);
+    puts("PASS: sprite collision status evaluated at beam time, not by render");
+}
+
 int main(void)
 {
     test_height_and_alignment();
@@ -713,6 +745,7 @@ int main(void)
     test_text1_40_columns();
     test_blanking_and_color_zero();
     test_status_collision_and_irq_persistence();
+    test_beam_time_sprite_status();
     puts("All V9938 display/sprite conformance checks passed");
     return 0;
 }

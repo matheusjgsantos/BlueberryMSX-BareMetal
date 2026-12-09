@@ -157,6 +157,9 @@ typedef struct {
     /* R#9 bit 1 selects PAL timing (313 lines, 50 Hz). The reference fixes
      * this at frame start (openMSX VDP::frameStart). */
     uint8_t palTiming;
+    /* Set when sprite status has been evaluated by the beam-time path for
+     * this frame; the renderer then must not mutate S#0/S#3-6. */
+    uint8_t spriteStatusEvaluated;
     /* TEXT2 blink. R#13 high/low nibble select the ON/OFF period in units of
      * ten frames and R#12 supplies the alternate colours; the phase toggles on
      * the frame clock (openMSX VDP::frameStart). The undocumented R#1 bit 2

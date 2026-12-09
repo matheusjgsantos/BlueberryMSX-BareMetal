@@ -368,7 +368,7 @@ static void render_sprites(TMS9918 *vdp, uint32_t *out, int pitch_px) {
     int collision = 0;
 
     for (int line = vdp->render_y0; line < vdp->render_y1; line++) {
-        uint32_t *dst = out + line * pitch_px;
+        uint32_t *dst = out ? out + line * pitch_px : NULL;
         /* Pixels already taken by a sprite on this line, for the collision
          * flag. openMSX compares every sprite pair and ignores off-screen
          * pixels, which is what the clipping below does. */
@@ -447,7 +447,7 @@ static void render_sprites(TMS9918 *vdp, uint32_t *out, int pitch_px) {
                 /* Color 0 is transparent in sprite mode 1, but on MSX1 it
                  * still takes part in collision detection
                  * (openMSX VDP::canSpriteColor0Collide: isMSX1VDP() true). */
-                if (color) dst[px] = TMS_PAL(vdp)[color];
+                if (color && dst) dst[px] = TMS_PAL(vdp)[color];
             }
         }
     }
@@ -462,6 +462,14 @@ static void render_sprites(TMS9918 *vdp, uint32_t *out, int pitch_px) {
         status = (UInt8)((status & 0x20) | (n_sprites > 31 ? 31 : n_sprites));
     if (collision) status |= 0x20;
     vdp->status = status;
+}
+
+void tms9918_sprite_status_line(TMS9918 *vdp, unsigned y)
+{
+    if (!vdp) return;
+    vdp->render_y0 = (int)y;
+    vdp->render_y1 = (int)y + 1;
+    render_sprites(vdp, NULL, 0);
 }
 
 static void tms9918_render_region(TMS9918 *vdp, uint32_t *out, int pitch,

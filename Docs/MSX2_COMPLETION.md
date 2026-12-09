@@ -279,8 +279,14 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       unconditionally clearing for port 0x99 reads. S#0 and S#1 acknowledge
       only their own source; unrelated status reads leave INT asserted.
       Host-tested; hardware verification pending.
-- [ ] Sprite overflow/collision status evaluated at beam time, independent of
+- [x] Sprite overflow/collision status evaluated at beam time, independent of
       rendering/capture frequency; no capture-induced machine-state mutation.
+      `v9938_set_frame_time` evaluates each active line as the beam crosses it
+      (mode 2 through `render_sprites2_line` with no draw buffer, mode 1
+      through `tms9918_sprite_status_line`), sets `spriteStatusEvaluated`,
+      and the renderer then leaves S#0/S#3-6 untouched. Direct render-only
+      callers keep the old behavior. Host-tested; hardware verification
+      pending.
 - [x] Register masks/reset values, latch cancellation and R#17 restrictions.
       V9938 control-register write masks (including R#24-31 reserved and
       R#17 bit 6) and command-register widths are applied; power-on presets
@@ -339,6 +345,23 @@ results separate in reports.
 ## Verification record
 
 ### 2026-12-09
+
+- Beam-time sprite status: `v9938_set_frame_time` now evaluates sprite
+  overflow/collision for each active line as the beam crosses it, using the
+  per-raster line state. Sprite mode 2 calls `render_sprites2_line` with a
+  null draw buffer (status only); legacy modes use the new
+  `tms9918_sprite_status_line` on a TMS9918 adapter. `spriteStatusEvaluated`
+  then makes `v9938_render` skip all S#0/S#3-6 writes, so a capture or a
+  repeated render cannot mutate machine state; direct render-only callers
+  (no `v9938_frame_start`/beam advance) keep the previous behavior.
+  `render_sprites` in `tms9918.c` now tolerates a null output buffer.
+  New regression in `host-test/v9938_conformance_test.c`:
+  `test_beam_time_sprite_status` (collision set by beam advance, S#0 clears
+  it, render leaves it clear). `bash host-test/run_v9938_test.sh` (normal +
+  ASan/UBSan), `run_vdp_test_rom_test.sh` (normal + ASan/UBSan), MSX1/MSX2
+  boot, Coleco, framebuffer blit, Circle FAT path and frame pacer tests
+  pass. Pi 3 `make -C src/app RASPPI=3` passes (`msx.img` 589,736 bytes,
+  `_end=0x001af3e0 <= 0x208000`). Hardware verification pending.
 
 - Status-register semantics: `v9938_gen_sync_irq` now latches S#0 F
   regardless of IE0, and writes to R#0/R#1 recompute the shared INT line

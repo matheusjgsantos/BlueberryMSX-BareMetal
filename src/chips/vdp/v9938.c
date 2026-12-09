@@ -4,6 +4,8 @@
 #include <stdlib.h>
 
 static void sync_d0_command_busy(V9938 *v);
+static void evaluate_sprite_status_line(V9938 *v, const V9938_LineState *ls,
+                                        unsigned m, unsigned y);
 
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 
@@ -261,6 +263,7 @@ void v9938_frame_start(V9938 *v)
     /* R#9 bit 1 selects PAL timing; the reference fixes it at frame start
      * (openMSX VDP::frameStart). */
     v->palTiming = (v->reg[9] & 0x02) != 0;
+    v->spriteStatusEvaluated = 0;
     unsigned frameLines = v9938_frame_lines(v);
     line_state_current(v, &ls);
     for (unsigned i = 0; i < frameLines; i++) v->lineState[i] = ls;
@@ -308,6 +311,25 @@ void v9938_set_frame_time(V9938 *v, unsigned elapsed, unsigned frameTicks)
         v->currentLine == hint_line(v)) {
         v->hintPending = 1;
         v->irq = 1;
+    }
+    /* Sprite overflow/collision status is evaluated as the beam crosses
+     * each active display line, not when a frame happens to be rendered.
+     * The renderer then leaves S#0/S#3-6 alone, so a capture cannot mutate
+     * machine state. */
+    if (v->lineStateValid) {
+        unsigned start = display_line_zero(v);
+        unsigned height = (v->reg[9] & 0x80) ? 212u : 192u;
+        unsigned line = previous;
+        while (line != v->currentLine) {
+            line = (line + 1) % frameLines;
+            if (line < start || line >= start + height) continue;
+            unsigned row = line - start;
+            V9938_LineState fallback;
+            const V9938_LineState *ls = line_state_for_row(v, row, &fallback);
+            unsigned m = bitmap_mode_regs(ls->r0, ls->r1);
+            evaluate_sprite_status_line(v, ls, m, row);
+            v->spriteStatusEvaluated = 1;
+        }
     }
     /* S#2 bit 6 (VR): vertical retrace. openMSX VDP::getStatusReg2 reports
      * VR outside the active display, including the line before it starts. */
@@ -1251,6 +1273,33 @@ static uint32_t display_color(const uint8_t palette[16][3], uint8_t index,
     return color(palette, index);
 }
 
+static void legacy_adapter_init(V9938 *v, const V9938_LineState *ls,
+                               TMS9918 *legacy)
+{
+    memset(legacy, 0, sizeof *legacy);
+    legacy->vram = v->vram;
+    legacy->vram_size = sizeof v->vram;
+    legacy->extended_vram = 1;
+    legacy->reg[0] = ls->r0;
+    legacy->reg[1] = ls->r1;
+    legacy->reg[2] = ls->r2;
+    legacy->reg[3] = ls->r3;
+    legacy->reg[4] = ls->r4;
+    legacy->reg[5] = ls->r5;
+    legacy->reg[6] = ls->r6;
+    legacy->reg[7] = ls->r7;
+    legacy->reg[8] = ls->r8;
+    legacy->reg[10] = ls->r10;
+    legacy->reg[11] = ls->r11;
+    legacy->reg[18] = ls->r18;
+    legacy->reg[23] = ls->r23;
+    legacy->reg[25] = ls->r25;
+    legacy->status = (UInt8)(v->status[0] & 0x7F);
+    legacy->irq = (v->status[0] & 0x80) ? 1 : 0;
+    legacy->render_y0 = 0;
+    legacy->render_y1 = (ls->r9 & 0x80) ? 212 : 192;
+}
+
 /* Legacy SCREEN 1-3 tile modes use the V9938's programmable palette and
  * per-raster registers. The TMS renderer supplies the tile/sprite logic; the
  * V9938 adapter supplies its line state and 128 KiB VRAM map. */
@@ -1261,31 +1310,10 @@ static void render_legacy_line(V9938 *v, const V9938_LineState *ls,
     uint32_t palette[16];
     for (unsigned i = 0; i < 16; i++)
         palette[i] = color(ls->palette, (uint8_t)i);
-    memset(&legacy, 0, sizeof legacy);
-    legacy.vram = v->vram;
-    legacy.vram_size = sizeof v->vram;
-    legacy.extended_vram = 1;
-    legacy.reg[0] = ls->r0;
-    legacy.reg[1] = ls->r1;
-    legacy.reg[2] = ls->r2;
-    legacy.reg[3] = ls->r3;
-    legacy.reg[4] = ls->r4;
-    legacy.reg[5] = ls->r5;
-    legacy.reg[6] = ls->r6;
-    legacy.reg[7] = ls->r7;
-    legacy.reg[8] = ls->r8;
-    legacy.reg[10] = ls->r10;
-    legacy.reg[11] = ls->r11;
-    legacy.reg[18] = ls->r18;
-    legacy.reg[23] = ls->r23;
-    legacy.reg[25] = ls->r25;
-    legacy.status = (UInt8)(v->status[0] & 0x7F);
-    legacy.irq = (v->status[0] & 0x80) ? 1 : 0;
-    /* 212-line mode: render the full range. */
-    legacy.render_y0 = 0;
-    legacy.render_y1 = (ls->r9 & 0x80) ? 212 : 192;
+    legacy_adapter_init(v, ls, &legacy);
     tms9918_render_line(&legacy, out, pitch * 4, y, palette);
-    v->status[0] = (UInt8)((v->status[0] & 0x80) | (legacy.status & 0x7F));
+    if (!v->spriteStatusEvaluated)
+        v->status[0] = (UInt8)((v->status[0] & 0x80) | (legacy.status & 0x7F));
 }
 
 /* CPU and sprite table addresses rotate the low address bit into bit 16 in
@@ -1333,7 +1361,7 @@ static uint32_t sprite2_color(const uint8_t palette[16][3], unsigned m,
 
 static void render_sprites2_line(V9938 *v, const V9938_LineState *ls,
                                  unsigned m, unsigned y, uint32_t *o,
-                                 int pitch, unsigned width)
+                                 int pitch, unsigned width, int updateStatus)
 {
     /* SCREEN 6 scans out 512 dots with 256-dot sprite coordinates: every
      * sprite dot covers two screen dots at the same palette colour
@@ -1358,7 +1386,7 @@ static void render_sprites2_line(V9938 *v, const V9938_LineState *ls,
             unsigned row = (y + ls->r23 - sy - 1) & 255;
             if (row >= size * mag) continue;
             if (count == 8) {
-                if (!(v->status[0] & 0xC0))
+                if (updateStatus && !(v->status[0] & 0xC0))
                     v->status[0] = (uint8_t)((v->status[0] & 0x20) | 0x40 | n);
                 break;
             }
@@ -1380,12 +1408,12 @@ static void render_sprites2_line(V9938 *v, const V9938_LineState *ls,
                     s->bits |= 0x80000000u >> (px * mag + mx);
             }
         }
-        if (!(v->status[0] & 0xC0))
+        if (updateStatus && !(v->status[0] & 0xC0))
             v->status[0] = (uint8_t)((v->status[0] & 0x20) | (n < 32 ? n : 31));
 
         /* Collision is independent of drawing priority. IC OR CC excludes
          * either participant; transparent zero cannot collide on a V9938. */
-        if (count >= 2 && !(v->status[0] & 0x20)) {
+        if (updateStatus && count >= 2 && !(v->status[0] & 0x20)) {
             for (unsigned x = 0; x < width; x++) {
                 unsigned dotX = x / scale;
                 unsigned hits = 0;
@@ -1403,6 +1431,8 @@ static void render_sprites2_line(V9938 *v, const V9938_LineState *ls,
                 break;
             }
         }
+
+        if (!o) return;
 
         /* Reference SpriteConverter: skip leading CC sprites, draw back to
          * front, and merge consecutive following CC layers at matching dots.
@@ -1429,6 +1459,23 @@ static void render_sprites2_line(V9938 *v, const V9938_LineState *ls,
             }
         }
     }
+}
+
+/* Evaluate sprite overflow/collision status for one active display line.
+ * This is the beam-time path: it must not depend on the renderer or on
+ * capture frequency, and it never writes pixels. */
+static void evaluate_sprite_status_line(V9938 *v, const V9938_LineState *ls,
+                                        unsigned m, unsigned y)
+{
+    if (m) {
+        render_sprites2_line(v, ls, m, y, NULL, 0, mode_width(m), 1);
+        return;
+    }
+    /* Legacy modes use the TMS9918 sprite engine for mode 1 status. */
+    TMS9918 legacy;
+    legacy_adapter_init(v, ls, &legacy);
+    tms9918_sprite_status_line(&legacy, y);
+    v->status[0] = (v->status[0] & 0x80) | (legacy.status & 0x7F);
 }
 
 static void render_bitmap_line(V9938 *v, const V9938_LineState *ls,
@@ -1798,7 +1845,8 @@ unsigned v9938_render(V9938 *vdp, uint32_t *out, int pitch)
                 render_graphic3_line(vdp, ls, y, out, pitch_px);
             else
                 render_bitmap_line(vdp, ls, m, y, out, pitch_px, lineWidth);
-            render_sprites2_line(vdp, ls, m, y, out, pitch_px, lineWidth);
+            render_sprites2_line(vdp, ls, m, y, out, pitch_px, lineWidth,
+                                 !vdp->spriteStatusEvaluated);
         } else if ((ls->r1 & 0x10) && (ls->r0 & 0x04)) {
             render_text2_line(vdp, ls, y, out, pitch_px);
         } else if ((ls->r1 & 0x18) == 0x10 && !(ls->r0 & 0x0E)) {

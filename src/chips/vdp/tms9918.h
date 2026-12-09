@@ -67,6 +67,11 @@ void tms9918_render(TMS9918 *vdp, uint32_t *out, int pitch);
 void tms9918_render_line(TMS9918 *vdp, uint32_t *out, int pitch,
                          unsigned y, const uint32_t *palette);
 
+/* Evaluate sprite mode 1 overflow/collision status for one line without
+ * drawing. Used by the V9938 beam-time status path so captures do not
+ * mutate machine state. */
+void tms9918_sprite_status_line(TMS9918 *vdp, unsigned y);
+
 #ifdef __cplusplus
 }
 #endif
