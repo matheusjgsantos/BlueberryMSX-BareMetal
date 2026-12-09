@@ -506,6 +506,7 @@ static int io_is_internal (UInt16 port)
 {
     return (port >= 0x98 && port <= 0x9F)
         || (port >= 0xA0 && port <= 0xAB)
+        || (port >= 0xB4 && port <= 0xB5)
         || (port >= 0xFC && port <= 0xFF);
 }
 
@@ -553,6 +554,9 @@ static UInt8 slot_read_io(void *ref, UInt16 port) {
     else if (port == 0xA9) v = ppi_read_b(machine);
     else if (port == 0xAA) v = 0xFF; /* CLo read not expected */
     else if (port == 0xAB) v = 0xFF; /* CHi read not expected */
+    else if (port == 0xB4) v = 0xFF;
+    else if (port == 0xB5) v = machine->rtc
+        ? msx_rtc_read(machine->rtc, 1, machine->rtc_now) : 0xFF;
     else if (port >= 0xFC && port <= 0xFF) {
         UInt8 mapperValue;
         v = mapper_read_io(machine, port, &mapperValue) ? mapperValue : 0xFF;
@@ -661,6 +665,11 @@ static void slot_write_io(void *ref, UInt16 port, UInt8 val) {
         msx_diag(machine, "CKR [AB-PPI] PC=%04X val=%02X",
                  (int)((R800*)machine->z80)->regs.PC.W, (int)val);
         ppi_write_chi(machine, val);
+        return;
+    }
+    if (port == 0xB4 || port == 0xB5) {
+        if (machine->rtc)
+            msx_rtc_write(machine->rtc, port & 1, val, machine->rtc_now);
         return;
     }
     if (port >= 0xFC && port <= 0xFF) {
@@ -788,6 +797,13 @@ MSX_Machine* msx_create_profile(MSX_MachineType type) {
         msx_destroy(machine);
         return NULL;
     }
+    if (type == MSX_MACHINE_MSX2) {
+        machine->rtc = msx_rtc_create(0);
+        if (!machine->rtc) {
+            msx_destroy(machine);
+            return NULL;
+        }
+    }
 
     printf("MSX Machine created with Z80 and %s\n",
            type == MSX_MACHINE_MSX2 ? "V9938" : "TMS9918");
@@ -822,6 +838,7 @@ void msx_destroy(MSX_Machine *machine) {
     }
     free(machine->coleco_memory);
     free(machine->ppi);
+    msx_rtc_destroy(machine->rtc);
     free(machine);
     printf("MSX Machine destroyed\n");
 }

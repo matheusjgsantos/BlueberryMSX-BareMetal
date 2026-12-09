@@ -304,7 +304,15 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       read-back, all eight segments, shared/independent pages and slot
       reuse; `host-test/msx2_boot_test.c` verifies C-BIOS CHKRAM programs
       mapper pages 3,2,1,0. Host-tested; hardware verification pending.
-- [ ] RP5C01 RTC ports/banks and reset/persistence policy.
+- [x] RP5C01 RTC ports/banks and reset/persistence policy.
+      `src/core/msx_rtc.c` implements B4 register select / B5 data with
+      four 13-register blocks (time, alarm, two 4-bit RAM blocks), mode/
+      test/reset registers 13-15, register masks, and time advance driven by
+      the host-provided `rtc_now` (Unix seconds, UTC; the app feeds
+      `CTimer::GetTime()`). Reset loads the supplied time, restores the
+      timer-enabled mode and clears the latch; RAM blocks are preserved.
+      No battery-file persistence yet (documented policy). Host-tested;
+      hardware verification pending.
 - [ ] Disk controller/ROM/media boot and software-visible timing/errors.
 - [ ] BIOS/BASIC boot and applicable firmware expectations explicitly tested.
       C-BIOS MSX1/MSX2 boot is covered by `run_msx1_boot_test.sh` and
@@ -331,6 +339,7 @@ Run the cheapest device checks before app builds:
 bash host-test/run_v9938_test.sh
 bash host-test/run_vdp_test_rom_test.sh
 sh host-test/run_msx2_mapper_test.sh
+sh host-test/run_msx2_rtc_test.sh
 gcc -O1 -Wall -Wextra -Isrc/app host-test/framebuffer_blit_test.c \
     -o host-test/framebuffer_blit_test
 ./host-test/framebuffer_blit_test
@@ -362,6 +371,26 @@ results separate in reports.
 ## Verification record
 
 ### 2026-12-09
+
+- RP5C01 RTC: new `src/core/msx_rtc.c`/`msx_rtc.h` implements B4 register
+  select / B5 data with four 13-register blocks (time, alarm, two 4-bit
+  RAM blocks), mode/test/reset registers 13-15 and the openMSX masks.
+  `MSX_Machine` now carries `MSX_RTC *rtc` and a host-provided
+  `rtc_now` (Unix seconds, UTC); `slot_read_io`/`slot_write_io` route
+  B4/B5 and `io_is_internal` keeps them off the cartridge bus. The app
+  feeds `CTimer::GetTime()` each frame. Reset loads the supplied time,
+  sets mode 0x08 and clears the register latch; RAM blocks survive reset
+  (no battery-file persistence yet). Time arithmetic is libc-free (civil
+  date conversion), avoiding Circle/newlib `time_t` conflicts. New
+  `host-test/msx2_rtc_test.c` (`run_msx2_rtc_test.sh`) covers port
+  read-back, masks, RAM blocks, mode/test/reset reads, timer advance and
+  freeze, and reset policy. `bash host-test/run_v9938_test.sh` (normal +
+  ASan/UBSan), `run_vdp_test_rom_test.sh` (normal + ASan/UBSan),
+  `run_msx2_mapper_test.sh`, `run_msx1_boot_test.sh`,
+  `run_msx2_boot_test.sh`, Coleco, framebuffer blit, Circle FAT path and
+  frame pacer tests pass. Pi 3 `make -C src/app RASPPI=3` passes
+  (`msx.img` 593,896 bytes, `_end=0x001b0420 <= 0x208000`). Hardware
+  verification pending.
 
 - MSX2 memory mapper and whole-machine regressions: `MSX_SubSlot` can now
   be backed by a memory-mapper RAM device (`msx_memory_mapper_install`,

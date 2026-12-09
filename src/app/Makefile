@@ -55,6 +55,7 @@ OBJS = main.o \
 	msx_core.o \
 	msx_cpu.o \
 	msx_mapper.o \
+	msx_rtc.o \
 	r800.o \
 	tms9918.o \
 	v9938.o \
@@ -100,6 +101,10 @@ msx_cpu.o: ../core/msx_cpu.c
 	@$(CC) $(CFLAGS) $(C_STANDARD) -c -o $@ $<
 
 msx_mapper.o: ../core/msx_mapper.c
+	@echo "  CC    $@"
+	@$(CC) $(CFLAGS) $(C_STANDARD) -c -o $@ $<
+
+msx_rtc.o: ../core/msx_rtc.c
 	@echo "  CC    $@"
 	@$(CC) $(CFLAGS) $(C_STANDARD) -c -o $@ $<
 

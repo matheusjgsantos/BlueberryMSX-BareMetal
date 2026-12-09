@@ -365,6 +365,12 @@ void CMsxTask::Run (void)
 
 		MSX_Machine *machine = m_pKernel->GetMachine ();
 
+		// The RTC has no clock of its own; feed it the host wall time.
+		if (machine != 0)
+		{
+			machine->rtc_now = (int64_t) CTimer::Get ()->GetTime ();
+		}
+
 		if (machine == 0)
 		{
 			bPacingActive = false;

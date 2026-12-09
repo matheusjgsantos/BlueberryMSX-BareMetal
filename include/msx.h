@@ -6,6 +6,7 @@
 #include "msx_host.h"
 #include "msx_cpu.h"
 #include "msx_memory.h"
+#include "msx_rtc.h"
 
 typedef enum {
     MSX_MACHINE_MSX1 = 0,
@@ -27,6 +28,11 @@ typedef struct {
     UInt8 subslotReg[NUM_SLOTS];
     void *sound;
     void *ppi;
+    /* MSX2 RP5C01-compatible real-time clock (NULL for other profiles).
+     * The host supplies the current time in rtc_now (Unix seconds, UTC);
+     * the core has no clock of its own. */
+    MSX_RTC *rtc;
+    int64_t rtc_now;
     UInt8 *coleco_memory;
     UInt8 coleco_joystick;
     UInt8 coleco_keypad;
