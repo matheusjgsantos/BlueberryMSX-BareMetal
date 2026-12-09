@@ -291,8 +291,28 @@ results separate in reports.
   updated 27-row name table, including ASan/UBSan; `run_v9938_test.sh`
   (normal + ASan/UBSan), MSX1/MSX2 600-frame boot, Coleco and framebuffer
   blit suites pass. Pi 3 `make -C src/app RASPPI=3` passes (`msx.img`
-  587,560 bytes, `_end=0x001aeb60 <= 0x208000`). Hardware verification of the
-  new 27-row test ROMs is pending.
+  587,560 bytes, `_end=0x001aeb60 <= 0x208000`). Hardware verification on
+  the Waveshare CM3+ (image
+  `2307ecba0f3c63f29eb9ccb128ff865f5a9d5559ec306f4d07d16ec75e93bc76`) with
+  CP2102 UART and the HD31:
+  - `VDP_SPLIT_BLOCKS.ROM` (SHA-256
+    `8b55dd07f5e5a250d8df319a91b2842f5ede189f57097b36f1a99bfba67dffa3`)
+    stayed at PC `4045` with `R0=00 R1=60 R9=80 R19=64` and
+    `VIDEO different=27136 hash=6F132DC5 fbd=192000 fbh=DF0543C5`. Capture
+    `test-images/hwlab-runs/20261209T112934Z-hw-vdp-split-blocks-212/` (PNG
+    SHA-256 `e4ce9f6a1e996bf7d62d4e471709c1717152ee70f51d196186d0a0c601435198`)
+    shows green/black blocks through source row 99 and red/black blocks
+    through source row 211: green HDMI rows 48-342, red rows 344-671, black
+    border below. The previous build's red region ended at HDMI row 613, so
+    the 20 extra source rows are visibly present. `VDP_BLOCKS.ROM` is
+    unchanged (`VIDEO different=24576 hash=593F9DC5`, PNG SHA-256
+    `92af420d...`). The detailed `VDP_SPLIT.ROM` and `VDP_LEGACY.ROM` still
+    capture as solid dark frames because the HD31 aliases the one-pixel
+    stripes; their framebuffers report `different=47488 hash=28CD21C5` and
+    `different=43008 hash=0C635DC5`, and the host test verifies their pixels.
+  - `VDP_SPLIT.ROM` (SHA-256
+    `60bfc3915c2cef7a09662c74b3b0372d349ef8be0cdc872c23cd3bd9d8400c89`)
+    stayed at PC `4025`; `VDP_LEGACY.ROM` stayed at PC `4013`.
 - Legacy tile and split-raster tranche: `V9938_LineState` now carries the
   display/mode registers and a per-line palette snapshot. `v9938_render()`
   dispatches each row through the mode in force on that row: native

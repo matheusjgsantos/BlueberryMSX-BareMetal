@@ -1,0 +1,8 @@
+{
+  "bytes": 189296,
+  "device": "/dev/v4l/by-id/usb-MACROSILICON_HD31_video-video-index0",
+  "ok": true,
+  "out": "hwlab/runs/20261209T113027Z-hw-VDP_BLOCKS-212.png",
+  "size": "1280x720",
+  "warmup": 30
+}
