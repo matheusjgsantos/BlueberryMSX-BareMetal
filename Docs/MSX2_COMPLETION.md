@@ -314,8 +314,33 @@ results separate in reports.
   cartridge PC range, native 192/212-line height, exact block placement, and
   green rows 0-99 / red rows 100-191 for the split. The split registers are
   `R0=00 R1=60 R2=06 R3=80 R4=00 R9=80 R19=64 R23=00`. The test also passes
-  under AddressSanitizer/UBSan. These are host results; the physical HDMI
-  comparison remains a separate hardware gate.
+  under AddressSanitizer/UBSan. These host checks are backed by the following
+  hardware evidence.
+- Hardware raster-split verification on the Waveshare CM3+ (image
+  `c7f756c93091ae875417149bcbd562f244ad4f83aa0c788811ee54926e20ffe5`,
+  587,688 bytes) with CP2102 UART control and the HD31:
+  - `VDP_BLOCKS.ROM`: PC stayed at `4013`; `VIDEO` reported
+    `different=24576 hash=593F9DC5 fbd=192000 fbh=FCE42DC5 blit=1`.
+    Capture `test-images/hwlab-runs/20261209T104021Z-hw-vdp-blocks-final/`
+    shows the black/green block grid (PNG SHA-256
+    `92af420d414a0c868a13e4d7ea81558e99c0c364b61b59ce452650c5750071bb`).
+  - `VDP_SPLIT_BLOCKS.ROM`: PC stayed at `4043`; VDP state was
+    `R0=00 R1=60 R2=06 R3=80 R4=00 R7=00 R8=08 R9=80 R19=64 R23=00`, and
+    `VIDEO` reported `different=24576 hash=75BF2DC5 fbd=174000 fbh=9A4A13C5
+    blit=1`. Capture
+    `test-images/hwlab-runs/20261209T104047Z-hw-vdp-split-blocks-final/`
+    (PNG SHA-256
+    `43d58beacbc587d46585660821fec600f9b09bd16d9f152d6257fee34c0b2934`)
+    shows black/green blocks above the split, black/red below it, then the
+    black 212-line border. In the active HDMI region, source row 100 maps to
+    the y=342/343 transition and source row 192 maps to the y=613/614 border
+    transition, matching the R#19=100 split.
+  - The HD31 drops white/colour checkerboards to a solid dark frame, so the
+    generated block variants deliberately use black/colour tiles. Solid
+    red/green/blue/white/black and solid green-top/red-bottom controls all
+    captured correctly. This is evidence for the raster/legacy path only; it
+    does not close the broader command-engine, interlace, RTC, disk, or
+    multi-title MSX2 gates.
 
 ### 2026-11-16
 
