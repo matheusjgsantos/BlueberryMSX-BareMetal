@@ -163,11 +163,23 @@ int v9938_pal_timing(const V9938 *v)
 
 /* Raster line where the R#19 line (H-blank) interrupt is pulsed. R#19 counts
  * visible lines from the top of the display area, so the R#23 vertical scroll
- * shifts it, exactly as the reference VDP does in scheduleHint(). */
+ * shifts it, exactly as the reference VDP does in scheduleHint().
+ *
+ * The line counter restarts at the top border (openMSX scheduleHScan's
+ * lineCountResetTicks = 8 + vertical adjust). A match that falls in the next
+ * frame beyond that restart point never occurs; return an out-of-range
+ * sentinel for it. */
 static unsigned hint_line(const V9938 *v)
 {
-    return (display_line_zero(v) + ((v->reg[19] - v->reg[23]) & 0xFFu)) %
-           v9938_frame_lines(v);
+    unsigned frameLines = v9938_frame_lines(v);
+    unsigned raw = display_line_zero(v) +
+                   ((v->reg[19] - v->reg[23]) & 0xFFu);
+    if (raw >= frameLines) {
+        raw -= frameLines;
+        unsigned resetLine = 8u + (((v->reg[18] >> 4) ^ 0x07) & 0x0Fu);
+        if (raw >= resetLine) return frameLines;
+    }
+    return raw;
 }
 
 static void line_state_current(const V9938 *v, V9938_LineState *ls)
@@ -1451,6 +1463,12 @@ V9938* v9938_create(void)
     };
     if (!v) return NULL;
     memcpy(v->palette, colors, sizeof colors);
+    /* V9938 power-on values: the data book presets only the colour-burst
+     * registers R#20-22 (R#20=0, R#21=0x3B, R#22=0x05). The other control
+     * registers reset to zero; blueMSX's R#1/R#2-5/R#8/R#9 values are its
+     * MSX boot-state defaults, not the V9938 reset state. */
+    v->reg[21] = 0x3B;
+    v->reg[22] = 0x05;
     v->status[0] = 0x9F;
     v->status[2] = 0x6C;
     return v;
@@ -1466,6 +1484,26 @@ uint8_t v9938_read(V9938 *v, unsigned addr)
     return 0xFF;
 }
 
+/* V9938 register write masks (blueMSX registerValueMaskMSX2). R#24-31 are
+ * reserved on the V9938 (the V9958 horizontal-scroll registers), so writes to
+ * them are ignored. Command registers keep their documented widths. */
+static uint8_t v9938_register_mask(unsigned addr)
+{
+	static const uint8_t masks[32] = {
+		0x7E, 0x7B, 0x7F, 0xFF, 0x3F, 0xFF, 0x3F, 0xFF,
+		0xFB, 0xBF, 0x07, 0x03, 0xFF, 0xFF, 0x07, 0x0F,
+		0x0F, 0xBF, 0xFF, 0xFF, 0x3F, 0x3F, 0x3F, 0xFF,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+	};
+	if (addr < 32) return masks[addr];
+	switch (addr) {
+	case 33: case 37: return 0x01;
+	case 35: case 39: case 41: case 43: return 0x03;
+	case 45: return 0x7F; /* ARG bit 7 is zero per the data book. */
+	default: return 0xFF;
+	}
+}
+
 void v9938_write(V9938 *v, unsigned addr, uint8_t data)
 {
     if (!v) return;
@@ -1474,8 +1512,15 @@ void v9938_write(V9938 *v, unsigned addr, uint8_t data)
 #ifdef V9938_TRACE
 		if (addr == 46) v9938_trace_cmd[data]++;
 #endif
+		data &= v9938_register_mask(addr);
 		v->reg[addr] = data;
 		if (addr == 16) v->palettePending = 0;
+		/* Interrupt enables gate the INT line, not the F/line latches.
+		 * Recompute it whenever IE0 or IE1 changes (openMSX
+		 * VDP::setVerticalInterrupt/updateIRQ). */
+		if (addr == 0 || addr == 1)
+			v->irq = ((v->status[0] & 0x80) && (v->reg[1] & 0x20)) ||
+			         (v->hintPending && (v->reg[0] & 0x10));
 		/* Display registers take effect from the raster line being scanned
 		 * onwards; the split position is the CPU time of the write. */
 		if (addr <= 12 || addr == 18 || addr == 19 ||
@@ -1495,6 +1540,12 @@ void v9938_write(V9938 *v, unsigned addr, uint8_t data)
 		}
 		if (addr == 44)
 		{
+			/* Writing CL clears TR while idle (blueMSX vdpCmdWrite
+			 * case 0x0C; openMSX clears it when no command is active).
+			 * During a transfer the engine raises TR again for each
+			 * datum, including the final one. */
+			if (!v->transferActive)
+				v->status[2] &= (uint8_t)~0x80;
 			if (v->transferActive)
 				command_color_write(v, data);
 			else
@@ -1558,7 +1609,16 @@ uint8_t v9938_read_port(V9938 *v, unsigned port)
         } else {
             value = status < 10 ? v->status[status] : 0xFF;
         }
+        /* S#3-6 report the latched sprite collision coordinates with the
+         * documented high-bit masks (openMSX VDP::peekStatusReg). */
+        if (status == 4) value |= 0xFE;
+        if (status == 6) value |= 0xFC;
         record_status_read(v, status, value);
+        if (status == 5) {
+            /* Reading S#5 resets the collision coordinate latch. */
+            v->status[3] = v->status[4] = 0;
+            v->status[5] = v->status[6] = 0;
+        }
         if (status == 7) v->status[2] &= (uint8_t)~0x80;
         /* Reading S#9 (the high byte of the SRCH/LINE border X result) resets
          * the BD flag in S#2 (reference openMSX resetBD / VDP readStatusReg). */
@@ -1659,10 +1719,11 @@ void v9938_write_port(V9938 *v, unsigned port, uint8_t data)
 
 void v9938_gen_sync_irq(V9938 *v)
 {
-    if (v && (v->reg[1] & 0x20)) {
-        v->status[0] |= 0x80;
-        v->irq = 1;
-    }
+    if (!v) return;
+    /* The F flag latches at VBlank regardless of IE0; IE0 only gates the
+     * INT line (V9938 S#0 / openMSX VDP::frameStart). */
+    v->status[0] |= 0x80;
+    if (v->reg[1] & 0x20) v->irq = 1;
 }
 
 int v9938_irq_pending(const V9938 *v)

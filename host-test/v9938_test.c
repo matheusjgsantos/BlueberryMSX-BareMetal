@@ -812,6 +812,7 @@ static void test_v9938_address_set_preserves_r14(void)
     /* Extended SCREEN 5 auto-increment bumps R#14 once at the boundary.
      * Legacy-mode wrap is checked separately by the conformance suite. */
     write_register(vdp, 0, 0x06);
+    write_register(vdp, 1, 0x00);
     write_register(vdp, 14, 0x00);
     v9938_write_port(vdp, 0x99, 0xFE);
     v9938_write_port(vdp, 0x99, 0x40 | 0x3F); /* address 0x3FFE */
@@ -828,6 +829,181 @@ static void test_v9938_address_set_preserves_r14(void)
     puts("PASS: V9938 address set preserves R#14 page bits");
 }
 
+
+static void test_v9938_interrupt_latches(void)
+{
+    V9938 *vdp = v9938_create();
+    assert(vdp != NULL);
+
+    /* F latches even with IE0 disabled; IE0 only gates the INT line. */
+    write_register(vdp, 1, 0x00);
+    vdp->status[0] = 0;
+    v9938_gen_sync_irq(vdp);
+    assert(vdp->status[0] & 0x80);
+    assert(!v9938_irq_pending(vdp));
+
+    /* Enabling IE0 with F already set asserts INT; disabling deasserts it. */
+    write_register(vdp, 1, 0x20);
+    assert(v9938_irq_pending(vdp));
+    write_register(vdp, 1, 0x00);
+    assert(!v9938_irq_pending(vdp));
+    assert(vdp->status[0] & 0x80);
+
+    /* Acknowledge F through S#0. */
+    write_register(vdp, 15, 0);
+    assert(v9938_read_port(vdp, 0x99) & 0x80);
+    assert(!(vdp->status[0] & 0x80));
+    assert(!v9938_irq_pending(vdp));
+
+    /* IE1 enable changes also recompute the shared INT line. */
+    write_register(vdp, 0, 0x06);
+    vdp->hintPending = 1;
+    assert(!v9938_irq_pending(vdp));
+    write_register(vdp, 0, 0x16);
+    assert(v9938_irq_pending(vdp));
+    write_register(vdp, 0, 0x06);
+    assert(!v9938_irq_pending(vdp));
+    vdp->hintPending = 0;
+
+    v9938_destroy(vdp);
+    puts("PASS: S#0 F latch and IE0/IE1 interrupt-line recomputation");
+}
+
+
+static void test_v9938_line_interrupt_reschedule(void)
+{
+    const unsigned frame_ticks = 357954;
+    V9938 *vdp = v9938_create();
+    assert(vdp != NULL);
+    write_register(vdp, 1, 0x00);
+    write_register(vdp, 0, 0x16); /* SCREEN 5, IE1 enabled. */
+    write_register(vdp, 9, 0x80);
+    write_register(vdp, 18, 0x00); /* adjust 7 -> line-counter reset 15 */
+    write_register(vdp, 23, 0);
+    write_register(vdp, 15, 0);
+    (void)v9938_read_port(vdp, 0x99); /* acknowledge power-on F */
+
+    /* R#19=255 maps past the frame and lands beyond the line-counter reset
+     * point: openMSX scheduleHScan marks it as never occurring. */
+    write_register(vdp, 19, 255);
+    v9938_frame_start(vdp);
+    unsigned fired = 0;
+    for (unsigned t = 0; t <= frame_ticks; t += 256) {
+        v9938_set_frame_time(vdp, t, frame_ticks);
+        if (v9938_irq_pending(vdp)) { fired = 1; break; }
+    }
+    assert(!fired);
+
+    /* R#19=240 wraps to line 10, before the reset point: it fires there and
+     * re-arms for the next frame after acknowledgement. */
+    write_register(vdp, 19, 240);
+    v9938_frame_start(vdp);
+    fired = 0;
+    unsigned line = 0;
+    for (unsigned t = 0; t <= frame_ticks; t += 256) {
+        v9938_set_frame_time(vdp, t, frame_ticks);
+        if (v9938_irq_pending(vdp)) { fired = 1; line = vdp->currentLine; break; }
+    }
+    assert(fired && line == 10);
+    write_register(vdp, 15, 1);
+    assert(v9938_read_port(vdp, 0x99) & 0x01);
+    assert(!v9938_irq_pending(vdp));
+
+    v9938_frame_start(vdp);
+    fired = 0;
+    for (unsigned t = 0; t <= frame_ticks; t += 256) {
+        v9938_set_frame_time(vdp, t, frame_ticks);
+        if (v9938_irq_pending(vdp)) { fired = 1; line = vdp->currentLine; break; }
+    }
+    assert(fired && line == 10);
+    write_register(vdp, 15, 1);
+    assert(v9938_read_port(vdp, 0x99) & 0x01);
+    assert(!v9938_irq_pending(vdp));
+
+    /* With adjust 0 the reset point is line 8. R#19=245 maps to line
+     * 25+245-262 = 8, which is beyond the reset point and never fires. */
+    write_register(vdp, 18, 0x70);
+    write_register(vdp, 19, 245);
+    v9938_frame_start(vdp);
+    fired = 0;
+    for (unsigned t = 0; t <= frame_ticks; t += 256) {
+        v9938_set_frame_time(vdp, t, frame_ticks);
+        if (v9938_irq_pending(vdp)) { fired = 1; break; }
+    }
+    assert(!fired);
+
+    v9938_destroy(vdp);
+    puts("PASS: line interrupt rescheduling and line-counter reset semantics");
+}
+
+
+static void test_v9938_register_masks_reset_latches(void)
+{
+    V9938 *vdp = v9938_create();
+    assert(vdp != NULL);
+
+    /* V9938 power-on values: only the colour-burst registers are preset. */
+    assert(vdp->reg[1] == 0x00);
+    assert(vdp->reg[2] == 0x00);
+    assert(vdp->reg[3] == 0x00);
+    assert(vdp->reg[4] == 0x00);
+    assert(vdp->reg[5] == 0x00);
+    assert(vdp->reg[8] == 0x00);
+    assert(vdp->reg[9] == 0x00);
+    assert(vdp->reg[21] == 0x3B);
+    assert(vdp->reg[22] == 0x05);
+
+    /* Register write masks. */
+    write_register(vdp, 0, 0xFF);  assert(vdp->reg[0] == 0x7E);
+    write_register(vdp, 1, 0xFF);  assert(vdp->reg[1] == 0x7B);
+    write_register(vdp, 2, 0xFF);  assert(vdp->reg[2] == 0x7F);
+    write_register(vdp, 4, 0xFF);  assert(vdp->reg[4] == 0x3F);
+    write_register(vdp, 9, 0xFF);  assert(vdp->reg[9] == 0xBF);
+    write_register(vdp, 10, 0xFF); assert(vdp->reg[10] == 0x07);
+    write_register(vdp, 11, 0xFF); assert(vdp->reg[11] == 0x03);
+    write_register(vdp, 17, 0xFF); assert(vdp->reg[17] == 0xBF);
+    write_register(vdp, 25, 0xFF); assert(vdp->reg[25] == 0x00);
+    write_register(vdp, 31, 0xFF); assert(vdp->reg[31] == 0x00);
+    write_register(vdp, 33, 0xFF); assert(vdp->reg[33] == 0x01);
+    write_register(vdp, 35, 0xFF); assert(vdp->reg[35] == 0x03);
+    write_register(vdp, 37, 0xFF); assert(vdp->reg[37] == 0x01);
+    write_register(vdp, 39, 0xFF); assert(vdp->reg[39] == 0x03);
+    write_register(vdp, 41, 0xFF); assert(vdp->reg[41] == 0x03);
+    write_register(vdp, 43, 0xFF); assert(vdp->reg[43] == 0x03);
+    write_register(vdp, 45, 0xFF); assert(vdp->reg[45] == 0x7F);
+
+    /* A status read cancels a half-written control word. */
+    v9938_write_port(vdp, 0x99, 0x12);
+    (void)v9938_read_port(vdp, 0x99);
+    v9938_write_port(vdp, 0x99, 0x34);
+    v9938_write_port(vdp, 0x99, 0x82);
+    assert(vdp->reg[2] == 0x34);
+
+    /* A data-port write also cancels a half-written control word. */
+    v9938_write_port(vdp, 0x99, 0x56);
+    v9938_write_port(vdp, 0x98, 0xAA);
+    v9938_write_port(vdp, 0x99, 0x82);
+    assert(vdp->reg[2] == 0x34);
+    (void)v9938_read_port(vdp, 0x99); /* clear the pending first byte */
+
+    /* R#16 write cancels an unpaired palette byte. */
+    write_register(vdp, 16, 3);
+    v9938_write_port(vdp, 0x9A, 0x70);
+    write_register(vdp, 16, 4);
+    v9938_write_port(vdp, 0x9A, 0x07);
+    v9938_write_port(vdp, 0x9A, 0x00);
+    assert(vdp->palette[4][0] == 0 && vdp->palette[4][1] == 0 &&
+           vdp->palette[4][2] == 7);
+
+    /* Writing CL clears TR. */
+    vdp->status[2] |= 0x80;
+    write_register(vdp, 44, 0x12);
+    assert(!(vdp->status[2] & 0x80));
+
+    v9938_destroy(vdp);
+    puts("PASS: V9938 register masks, reset values and latch cancellation");
+}
+
 int main()
 {
     printf("Running V9938 tests...\n");
@@ -836,6 +1012,9 @@ int main()
     test_v9938_address_set_preserves_r14();
     test_v9938_r45_and_irq();
     test_v9938_line_interrupt();
+    test_v9938_interrupt_latches();
+    test_v9938_line_interrupt_reschedule();
+    test_v9938_register_masks_reset_latches();
     test_v9938_screen1_render();
     test_v9938_screen5_render();
     test_v9938_screen8_rgb_render();

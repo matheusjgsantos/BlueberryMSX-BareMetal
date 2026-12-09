@@ -257,15 +257,36 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       aborts the active command. Host-tested; hardware verification pending.
 - [ ] Incremental time-driven execution with CE/TR/backpressure, display and
       sprite contention; delaying CE after instantaneous writes is insufficient.
-- [ ] S#0 F latch independent of IE0; enable changes recompute interrupt line.
-- [ ] S#1 line latch/acknowledgment and correct rescheduling/enable semantics.
-- [ ] S#2 VR/HR/EO and command flags dynamic at documented boundaries.
-- [ ] S#3-6 collision coordinate reads/clear semantics; S#8/9 command results.
-- [ ] CPU INT follows remaining VDP sources after any status read, rather than
-      unconditionally clearing for port 0x99 reads.
+- [x] S#0 F latch independent of IE0; enable changes recompute interrupt line.
+      F now latches even with IE0 off, and writes to R#0/R#1 recompute the
+      shared INT line from F/IE0 and the line latch/IE1. Host-tested;
+      hardware verification pending.
+- [x] S#1 line latch/acknowledgment and correct rescheduling/enable semantics.
+      R#19 matches that land beyond the line-counter reset point after
+      wrapping are marked as never occurring (openMSX scheduleHScan), the
+      latch re-arms each frame after acknowledgement, and IE1 enable changes
+      recompute INT. Host-tested; hardware verification pending.
+- [x] S#2 VR/HR/EO and command flags dynamic at documented boundaries.
+      EO toggles at frame start; VR is set outside the active display plus
+      the one-line pre-display window, HR follows the horizontal phase,
+      CE tracks command execution, and TR follows transfer readiness.
+      Host-tested; hardware verification pending.
+- [x] S#3-6 collision coordinate reads/clear semantics; S#8/9 command results.
+      S#4/S#6 return the high-bit masks (0xFE/0xFC), reading S#5 clears all
+      four collision coordinate bytes, and S#9 reads reset BD after SRCH
+      results in S#8/S#9. Host-tested; hardware verification pending.
+- [x] CPU INT follows remaining VDP sources after any status read, rather than
+      unconditionally clearing for port 0x99 reads. S#0 and S#1 acknowledge
+      only their own source; unrelated status reads leave INT asserted.
+      Host-tested; hardware verification pending.
 - [ ] Sprite overflow/collision status evaluated at beam time, independent of
       rendering/capture frequency; no capture-induced machine-state mutation.
-- [ ] Register masks/reset values, latch cancellation and R#17 restrictions.
+- [x] Register masks/reset values, latch cancellation and R#17 restrictions.
+      V9938 control-register write masks (including R#24-31 reserved and
+      R#17 bit 6) and command-register widths are applied; power-on presets
+      are R#21=0x3B/R#22=0x05 with the other control registers zero
+      (data book), and control/palette/CL latches cancel as documented.
+      Host-tested; hardware verification pending.
 
 ### Whole-machine MSX2 requirements
 
@@ -318,6 +339,34 @@ results separate in reports.
 ## Verification record
 
 ### 2026-12-09
+
+- Status-register semantics: `v9938_gen_sync_irq` now latches S#0 F
+  regardless of IE0, and writes to R#0/R#1 recompute the shared INT line
+  from F/IE0 and the line latch/IE1 (openMSX `updateIRQ`). The R#19 line
+  interrupt now honours openMSX `scheduleHScan`'s line-counter reset rule:
+  matches that wrap into the next frame beyond `8 + verticalAdjust` are
+  marked never-occurring; the latch re-arms each frame after S#1
+  acknowledgement. S#2 VR (bit 6), HR (bit 5) and EO (bit 1) are maintained
+  at their documented beam/frame boundaries, CE tracks execution, and TR
+  follows transfer readiness (CL writes clear it only while idle; an S#7
+  read clears it). S#4/S#6 return high-bit masks (0xFE/0xFC), reading S#5
+  clears all four collision coordinate bytes, and S#9 reads reset BD.
+  S#0/S#1 acknowledge only their own source, so unrelated status reads
+  leave INT asserted. Register masks now follow the data book/blueMSX:
+  R#24-31 are reserved, R#17 bit 6 and R#45 bit 7 are zero, and command
+  registers use their documented widths; power-on presets are R#21=0x3B
+  and R#22=0x05 only (the data book's colour-burst values), with other
+  control registers zero. Control-word, palette and CL latch cancellation
+  is covered. New regressions in `host-test/v9938_test.c`:
+  `test_v9938_interrupt_latches`, `test_v9938_line_interrupt_reschedule`,
+  `test_v9938_register_masks_reset_latches`; and in
+  `host-test/v9938_conformance_test.c`:
+  `test_status_collision_and_irq_persistence`. `bash
+  host-test/run_v9938_test.sh` (normal + ASan/UBSan),
+  `run_vdp_test_rom_test.sh` (normal + ASan/UBSan), MSX1/MSX2 boot, Coleco,
+  framebuffer blit, Circle FAT path and frame pacer tests pass. Pi 3
+  `make -C src/app RASPPI=3` passes (`msx.img` 589,352 bytes,
+  `_end=0x001af260 <= 0x208000`). Hardware verification pending.
 
 - Command completion/CL/abort: `src/chips/vdp/v9938.c` now updates the
   CPU-visible command registers as commands advance (blueMSX

@@ -657,6 +657,46 @@ static void test_blanking_and_color_zero(void)
     puts("PASS: R#1 display-off and R#8 colour-zero on SCREEN 5-8 and sprites");
 }
 
+
+static void test_status_collision_and_irq_persistence(void)
+{
+    V9938 *v = setup(0);
+    v->status[3] = 0x34;
+    v->status[4] = 0x01;
+    v->status[5] = 0x78;
+    v->status[6] = 0x01;
+    reg(v, 15, 3); assert(v9938_read_port(v, 0x99) == 0x34);
+    reg(v, 15, 4); assert(v9938_read_port(v, 0x99) == 0xFF);
+    reg(v, 15, 5); assert(v9938_read_port(v, 0x99) == 0x78);
+    /* Reading S#5 clears all four collision coordinate bytes. */
+    assert(v->status[3] == 0 && v->status[4] == 0);
+    assert(v->status[5] == 0 && v->status[6] == 0);
+    reg(v, 15, 3); assert(v9938_read_port(v, 0x99) == 0x00);
+    reg(v, 15, 4); assert(v9938_read_port(v, 0x99) == 0xFE);
+    reg(v, 15, 5); assert(v9938_read_port(v, 0x99) == 0x00);
+    reg(v, 15, 6); assert(v9938_read_port(v, 0x99) == 0xFC);
+
+    /* Reading an unrelated status register must not clear a pending INT. */
+    v->status[0] = 0x80; /* F */
+    v->hintPending = 1;
+    reg(v, 0, 0x16);     /* IE1 on */
+    reg(v, 1, 0x20);     /* IE0 on -> INT asserted */
+    assert(v9938_irq_pending(v));
+    reg(v, 15, 3);
+    (void)v9938_read_port(v, 0x99);
+    assert(v9938_irq_pending(v));
+    /* S#0 acknowledges F but leaves the line source pending. */
+    reg(v, 15, 0);
+    (void)v9938_read_port(v, 0x99);
+    assert(v9938_irq_pending(v));
+    /* S#1 acknowledges the line source and clears INT. */
+    reg(v, 15, 1);
+    (void)v9938_read_port(v, 0x99);
+    assert(!v9938_irq_pending(v));
+    v9938_destroy(v);
+    puts("PASS: S#3-6 collision coordinates/clear and INT after status reads");
+}
+
 int main(void)
 {
     test_height_and_alignment();
@@ -672,6 +712,7 @@ int main(void)
     test_text2_vertical_scroll();
     test_text1_40_columns();
     test_blanking_and_color_zero();
+    test_status_collision_and_irq_persistence();
     puts("All V9938 display/sprite conformance checks passed");
     return 0;
 }

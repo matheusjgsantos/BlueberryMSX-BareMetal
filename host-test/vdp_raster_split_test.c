@@ -776,19 +776,17 @@ static void test_graphic2_vertical_scroll_and_masks(void)
     render(v, s_b);
     assert(s_b[0] == 0xFFFFFFu);         /* colour 0xF1 -> fg 15 = white */
 
-    /* R#25 bit 0 clears name-table bit 15 (multi-page scrolling). */
+    /* R#25 is reserved on the V9938 (V9958 horizontal-scroll register):
+     * writes are ignored, so the name base stays 0x8000 and char 1 is used. */
     write_register(v, 2, 0x20);          /* name base 0x8000 */
-    write_register(v, 25, 0x00);
     for (unsigned i = 0; i < 32; i++) v->vram[0x8000 + i] = 1;
     write_register(v, 4, 0x03);
     write_register(v, 23, 0);
+    write_register(v, 25, 0x01);
+    assert(v9938_peek_register(v, 25) == 0x00);
     v9938_frame_start(v);
     render(v, s_b);
     assert(s_b[0] == 0xFFFFFFu);         /* char 1 from 0x8000 -> fg */
-    write_register(v, 25, 0x01);
-    v9938_frame_start(v);
-    render(v, s_b);
-    assert(s_b[0] == 0x0000FFu);         /* char 0 from 0x0000 -> bg */
     v9938_destroy(v);
 }
 
@@ -1000,15 +998,16 @@ static void test_even_odd_page_selection(void)
     render(v, s_b);
     assert(s_b[0] == 0x00FF00u);
 
-    /* R#25 bit 0 forces page 0 even in the odd field. */
+    /* R#25 is reserved on the V9938, so its bit 0 cannot force page 0
+     * (that is a V9958 feature); the odd field still uses R#2 page 1. */
     write_register(v, 9, 0x84);
     write_register(v, 25, 0x01);
+    assert(v9938_peek_register(v, 25) == 0x00);
     v9938_frame_start(v); /* odd */
     render(v, s_a);
-    assert(s_a[0] == 0x00FF00u);
+    assert(s_a[0] == 0xFF0000u);
 
     /* R#2 page 0: the odd field has no page-1 base to select. */
-    write_register(v, 25, 0x00);
     write_register(v, 2, 0x00);
     v9938_frame_start(v); /* even */
     render(v, s_b);
