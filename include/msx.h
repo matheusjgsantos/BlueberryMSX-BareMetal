@@ -218,6 +218,12 @@ void msx_load_rom_image(MSX_Machine *machine, int slot, int sslot, uint8_t *pIma
 /* Set mapper for an emulated subslot (applied at load/reset time). */
 void msx_set_mapper(MSX_Machine *machine, int slot, int sslot, MSX_MapperType type);
 
+/* Install an MSX2 memory-mapper RAM device in a subslot. Size must be a
+ * multiple of 16 KiB between 16 KiB and 4 MiB. The device answers I/O ports
+ * 0xFC-0xFF and maps its segments into the four 16 KiB address regions. */
+int msx_memory_mapper_install(MSX_Machine *machine, int slot, int sslot,
+                              unsigned size);
+
 /* Heuristic mapper detection for ROM images, following openMSX's own guesser:
  * scan for LD (nn),A bank-select idioms to the known mapper register windows.
  * Returns MSX_MAPPER_NONE for images smaller than 64KB and a best-guess

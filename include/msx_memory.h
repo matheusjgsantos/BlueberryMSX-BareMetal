@@ -49,6 +49,11 @@ typedef struct {
     unsigned romSize;      // total ROM bytes loaded
     unsigned romMask;      // bank mask (e.g. (romSize/0x2000)-1)
     unsigned char bank[4]; // 8KB bank numbers for windows 0x4000,0x6000,0x8000,0xA000
+    // Optional MSX2 memory-mapper RAM backing this subslot. When non-NULL,
+    // each 16 KiB region maps mapperReg[region] * 16 KiB from this buffer.
+    uint8_t *mapperRam;
+    unsigned mapperSize;     // bytes, a multiple of 16 KiB
+    uint8_t mapperReg[4];    // selected segment per 16 KiB region
 } MSX_SubSlot;
 
 typedef struct {

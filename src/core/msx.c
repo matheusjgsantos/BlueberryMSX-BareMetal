@@ -245,6 +245,65 @@ int msx_slot_event_get(unsigned nIndex, unsigned *nPc, unsigned *nPort, unsigned
     return 1;
 }
 
+static unsigned mapper_segment_mask(unsigned size)
+{
+    unsigned segments = size / 0x4000;
+    unsigned mask = 0;
+    if (!segments) return 0;
+    while (mask < segments - 1) mask = (mask << 1) | 1;
+    return mask;
+}
+
+static int mapper_read_io(MSX_Machine *machine, unsigned port, UInt8 *value)
+{
+    int found = 0;
+    UInt8 result = 0xFF;
+    for (int s = 0; s < NUM_SLOTS; s++) {
+        for (int t = 0; t < NUM_SUBSLOTS; t++) {
+            MSX_SubSlot *ss = &machine->slots[s].subslots[t];
+            if (!ss->mapperRam) continue;
+            UInt8 v = (UInt8)(ss->mapperReg[port & 3] |
+                              (UInt8)~mapper_segment_mask(ss->mapperSize));
+            result = found ? (UInt8)(result & v) : v;
+            found = 1;
+        }
+    }
+    if (found) *value = result;
+    return found;
+}
+
+static void mapper_write_io(MSX_Machine *machine, unsigned port, UInt8 value)
+{
+    for (int s = 0; s < NUM_SLOTS; s++) {
+        for (int t = 0; t < NUM_SUBSLOTS; t++) {
+            MSX_SubSlot *ss = &machine->slots[s].subslots[t];
+            if (!ss->mapperRam) continue;
+            ss->mapperReg[port & 3] =
+                value & mapper_segment_mask(ss->mapperSize);
+        }
+    }
+}
+
+int msx_memory_mapper_install(MSX_Machine *machine, int slot, int sslot,
+                              unsigned size)
+{
+    if (!machine || slot < 0 || slot >= NUM_SLOTS ||
+        sslot < 0 || sslot >= NUM_SUBSLOTS) return 0;
+    if (size < 0x4000 || size > 4u * 1024u * 1024u || (size & 0x3FFF)) return 0;
+    MSX_SubSlot *ss = &machine->slots[slot].subslots[sslot];
+    if (ss->mapperRam) { free(ss->mapperRam); ss->mapperRam = NULL; }
+    ss->mapperRam = (uint8_t *)calloc(1, size);
+    if (!ss->mapperRam) return 0;
+    ss->mapperSize = size;
+    ss->mapperReg[0] = ss->mapperReg[1] = 0;
+    ss->mapperReg[2] = ss->mapperReg[3] = 0;
+    ss->size = SLOT_MAX_SIZE;
+    ss->mapperType = MSX_MAPPER_NONE;
+    ss->romSize = 0;
+    memset(ss->rom, 0, SLOT_MAX_SIZE);
+    return 1;
+}
+
 static UInt8 slot_read_mem(void *ref, UInt16 addr) {
     MSX_Machine *machine = (MSX_Machine*)ref;
 
@@ -275,6 +334,13 @@ static UInt8 slot_read_mem(void *ref, UInt16 addr) {
         if (ss->busSlot >= 0)
             return machine->bus_read
                 ? machine->bus_read(machine->bus_ref, ss->busSlot, addr) : 0xFF;
+        /* MSX2 memory mapper: the selected 16 KiB segment backs this region. */
+        if (ss->mapperRam) {
+            unsigned segments = ss->mapperSize / 0x4000;
+            unsigned segment = ss->mapperReg[region];
+            if (segment >= segments) segment %= segments;
+            return ss->mapperRam[segment * 0x4000 + (addr & 0x3FFF)];
+        }
         /* MegaROM mappers for emulated ROM subslots: src/core/msx_mapper.c
          * owns the bank decode, this function only routes the address. */
         if (msx_mapper_is_mapped(ss->mapperType) && ss->romSize > 0 &&
@@ -334,6 +400,14 @@ static void slot_write_mem(void *ref, UInt16 addr, UInt8 val) {
         if (ss->busSlot >= 0) {
             if (machine->bus_write)
                 machine->bus_write(machine->bus_ref, ss->busSlot, addr, val);
+            return;
+        }
+        /* MSX2 memory mapper RAM is writable. */
+        if (ss->mapperRam) {
+            unsigned segments = ss->mapperSize / 0x4000;
+            unsigned segment = ss->mapperReg[region];
+            if (segment >= segments) segment %= segments;
+            ss->mapperRam[segment * 0x4000 + (addr & 0x3FFF)] = val;
             return;
         }
         /* MegaROM bank-register writes for emulated ROM subslots: the mapper
@@ -479,6 +553,10 @@ static UInt8 slot_read_io(void *ref, UInt16 port) {
     else if (port == 0xA9) v = ppi_read_b(machine);
     else if (port == 0xAA) v = 0xFF; /* CLo read not expected */
     else if (port == 0xAB) v = 0xFF; /* CHi read not expected */
+    else if (port >= 0xFC && port <= 0xFF) {
+        UInt8 mapperValue;
+        v = mapper_read_io(machine, port, &mapperValue) ? mapperValue : 0xFF;
+    }
     else v = 0xFF;
     if (g_trace_io && io_traced(port) && g_trace_count < TRACE_MAX) {
         printf("    [IO-R] PC=%04X port=%02X val=%02X\n", ((R800*)machine->z80)->regs.PC.W, port, v);
@@ -586,12 +664,8 @@ static void slot_write_io(void *ref, UInt16 port, UInt8 val) {
         return;
     }
     if (port >= 0xFC && port <= 0xFF) {
-        // C-BIOS MAP_REG1..4: per-region slot/subslot bank select. Currently
-        // IGNORED by the core (this is the suspect: chkram relies on it).
-        const char *name = (port==0xFC)?"MAP_REG1":(port==0xFD)?"MAP_REG2":
-                           (port==0xFE)?"MAP_REG3":"MAP_REG4";
-        msx_diag(machine, "CKR [%s=%02X] PC=%04X val=%02X (IGNORED)",
-                 name, (int)port, (int)((R800*)machine->z80)->regs.PC.W, (int)val);
+        /* MSX2 memory mapper segment select (C-BIOS MAP_REG1..4). */
+        mapper_write_io(machine, port, val);
         return;
     }
     /* Live bus: unclaimed ports belong to a cartridge (SCC/FM/MSX-Music...). */
@@ -707,6 +781,14 @@ MSX_Machine* msx_create_profile(MSX_MachineType type) {
     machine->ppi = NULL;
     msx_ppi_init(machine);
 
+    /* MSX2 internal memory mapper: 128 KiB (8 segments) in subslot 3-3.
+     * C-BIOS scans the slots and uses it as main RAM. */
+    if (type == MSX_MACHINE_MSX2 &&
+        !msx_memory_mapper_install(machine, 3, 3, 128 * 1024)) {
+        msx_destroy(machine);
+        return NULL;
+    }
+
     printf("MSX Machine created with Z80 and %s\n",
            type == MSX_MACHINE_MSX2 ? "V9938" : "TMS9918");
     psg_log_clear();
@@ -721,9 +803,12 @@ void msx_destroy(MSX_Machine *machine) {
     if (!machine) return;
     psg_log_clear();
     for (int s = 0; s < NUM_SLOTS; s++)
-        for (int t = 0; t < NUM_SUBSLOTS; t++)
+        for (int t = 0; t < NUM_SUBSLOTS; t++) {
             if (machine->slots[s].subslots[t].pRomImage)
                 free(machine->slots[s].subslots[t].pRomImage);
+            if (machine->slots[s].subslots[t].mapperRam)
+                free(machine->slots[s].subslots[t].mapperRam);
+        }
     if (machine->cpu) msx_cpu_destroy(machine->cpu);
     if (machine->vdp) {
         if (machine->machineType == MSX_MACHINE_MSX2)
@@ -746,6 +831,7 @@ void msx_set_slot(MSX_Machine *machine, int slot, int sslot, uint8_t *data, int 
     if (sslot < 0 || sslot >= NUM_SUBSLOTS) return;
     MSX_SubSlot *ss = &machine->slots[slot].subslots[sslot];
     if (ss->pRomImage) { free(ss->pRomImage); ss->pRomImage = 0; }
+    if (ss->mapperRam) { free(ss->mapperRam); ss->mapperRam = NULL; ss->mapperSize = 0; }
     memset(ss->data, 0xFF, SLOT_MAX_SIZE);
     memset(ss->rom, 0, SLOT_MAX_SIZE); // RAM slot: everything writable
     if (size > SLOT_MAX_SIZE) size = SLOT_MAX_SIZE;

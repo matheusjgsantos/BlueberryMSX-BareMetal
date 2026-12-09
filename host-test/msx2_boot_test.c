@@ -62,6 +62,20 @@ int main(void)
         return 1;
     }
 
+    /* C-BIOS CHKRAM programs the mapper pages 3,2,1,0. The 128 KiB
+     * mapper has 8 segments, so the read-back high bits are 0xF8. */
+    static const uint8_t expected_map[4] = { 0xFB, 0xFA, 0xF9, 0xF8 };
+    for (unsigned page = 0; page < 4; page++) {
+        uint8_t value = machine->bus.read_io(machine->bus.ref,
+                                             (UInt16)(0xFC + page));
+        if (value != expected_map[page]) {
+            fprintf(stderr, "MSX2 mapper page %u: got %02X expected %02X\n",
+                    page, value, expected_map[page]);
+            msx_destroy(machine);
+            return 1;
+        }
+    }
+
     msx_destroy(machine);
     puts("PASS: MSX2 C-BIOS profile runs for 600 frames");
     return 0;

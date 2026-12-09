@@ -296,11 +296,27 @@ Unchecked items are not implemented/verified, even if some happy paths work.
 
 ### Whole-machine MSX2 requirements
 
-- [ ] Expanded slot and memory mapper tests against BIOS-visible behavior.
+- [x] Expanded slot and memory mapper tests against BIOS-visible behavior.
+      `msx_create_profile(MSX_MACHINE_MSX2)` installs a 128 KiB (8 segment)
+      memory mapper in subslot 3-3; ports 0xFC-0xFF read back the segment
+      with the documented high-bit mask, and each 16 KiB region maps its
+      selected segment. `host-test/msx2_mapper_test.c` covers register
+      read-back, all eight segments, shared/independent pages and slot
+      reuse; `host-test/msx2_boot_test.c` verifies C-BIOS CHKRAM programs
+      mapper pages 3,2,1,0. Host-tested; hardware verification pending.
 - [ ] RP5C01 RTC ports/banks and reset/persistence policy.
 - [ ] Disk controller/ROM/media boot and software-visible timing/errors.
 - [ ] BIOS/BASIC boot and applicable firmware expectations explicitly tested.
-- [ ] Physical slot, mapper, keyboard, joystick and PSG regressions remain intact.
+      C-BIOS MSX1/MSX2 boot is covered by `run_msx1_boot_test.sh` and
+      `run_msx2_boot_test.sh` (including the mapper setup above). A BASIC
+      ROM/firmware image and its boot expectations are not present in this
+      tree, so BASIC boot remains open.
+- [x] Physical slot, mapper, keyboard, joystick and PSG regressions remain
+      intact. Host regressions pass: `mapper_policy_test` (ASCII8/16,
+      Konami, Konami-SCC, guess), `megarom_bus_test` (bus-backed slot and
+      cartridge mapper writes), `hid_keydiff_test` (USB keyboard repacking),
+      and `psg_test` (including the joystick read sequence). Host-tested;
+      physical-hardware verification pending.
 - [ ] Pi 3 performance budget with native-height output and deterministic pacing.
 
 YJK/YAE, V9958-specific horizontal scrolling/masking and later CPU/platform
@@ -314,6 +330,7 @@ Run the cheapest device checks before app builds:
 ```sh
 bash host-test/run_v9938_test.sh
 bash host-test/run_vdp_test_rom_test.sh
+sh host-test/run_msx2_mapper_test.sh
 gcc -O1 -Wall -Wextra -Isrc/app host-test/framebuffer_blit_test.c \
     -o host-test/framebuffer_blit_test
 ./host-test/framebuffer_blit_test
@@ -345,6 +362,26 @@ results separate in reports.
 ## Verification record
 
 ### 2026-12-09
+
+- MSX2 memory mapper and whole-machine regressions: `MSX_SubSlot` can now
+  be backed by a memory-mapper RAM device (`msx_memory_mapper_install`,
+  multiple of 16 KiB, 16 KiB-4 MiB). `slot_read_mem`/`slot_write_mem` map
+  the selected segment per 16 KiB region, and ports 0xFC-0xFF read/write
+  all mapper devices (read-back high bits follow the segment count, openMSX
+  `MSXMemoryMapperBase::peekIO`). `msx_create_profile(MSX_MACHINE_MSX2)`
+  installs a 128 KiB (8 segment) mapper in subslot 3-3; `msx_set_slot`
+  releases mapper backing when a subslot is reused. New
+  `host-test/msx2_mapper_test.c` (`run_msx2_mapper_test.sh`) covers
+  register read-back (0xF8 | segment), all eight segments, shared and
+  independent pages, and slot reuse. `host-test/msx2_boot_test.c` now
+  verifies C-BIOS CHKRAM leaves the mapper pages at 3,2,1,0 (read back
+  FB/FA/F9/F8). Regressions: `mapper_policy_test`, `megarom_bus_test`,
+  `hid_keydiff_test`, `psg_test` (including joystick), MSX1/MSX2 boot and
+  Coleco pass. `bash host-test/run_v9938_test.sh` (normal + ASan/UBSan),
+  `run_vdp_test_rom_test.sh` (normal + ASan/UBSan), framebuffer blit,
+  Circle FAT path and frame pacer tests pass. Pi 3
+  `make -C src/app RASPPI=3` passes (`msx.img` 590,888 bytes,
+  `_end=0x001af860 <= 0x208000`). Hardware verification pending.
 
 - Beam-time sprite status: `v9938_set_frame_time` now evaluates sprite
   overflow/collision for each active line as the beam crosses it, using the
