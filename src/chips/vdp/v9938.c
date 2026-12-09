@@ -1149,6 +1149,9 @@ static void render_legacy_line(V9938 *v, const V9938_LineState *ls,
     legacy.reg[25] = ls->r25;
     legacy.status = (UInt8)(v->status[0] & 0x7F);
     legacy.irq = (v->status[0] & 0x80) ? 1 : 0;
+    /* 212-line mode: render the full range. */
+    legacy.render_y0 = 0;
+    legacy.render_y1 = (ls->r9 & 0x80) ? 212 : 192;
     tms9918_render_line(&legacy, out, pitch * 4, y, palette);
     v->status[0] = (UInt8)((v->status[0] & 0x80) | (legacy.status & 0x7F));
 }
@@ -1600,10 +1603,11 @@ unsigned v9938_render(V9938 *vdp, uint32_t *out, int pitch)
             render_text2_line(vdp, ls, y, out, pitch_px);
         } else if ((ls->r1 & 0x18) == 0x10 && !(ls->r0 & 0x0E)) {
             render_text1_line(vdp, ls, y, out, pitch_px);
-        } else if (y < 192) {
+        } else if (y < height) {
             render_legacy_line(vdp, ls, y, out, pitch_px);
         } else {
-            /* Legacy tile modes only scan 192 active rows. */
+            /* Legacy tile modes scan 212 active rows when R#9 bit 7 is set,
+             * otherwise 192 rows. */
             for (unsigned x = 0; x < lineWidth; x++)
                 out[y * pitch_px + x] =
                     color(ls->palette, ls->r7 & 0x0F);

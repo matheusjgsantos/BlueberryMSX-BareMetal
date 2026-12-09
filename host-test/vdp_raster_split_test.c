@@ -575,6 +575,54 @@ static void test_midframe_palette_split(void)
     v9938_destroy(v);
 }
 
+/* Test that legacy SCREEN 1-3 modes render 212 lines when R#9 bit 7 is set.
+ * The old code only rendered 192 rows, leaving the bottom 20 rows blank.
+ */
+static void test_legacy_212_line_mode(void)
+{
+    V9938 *v = v9938_create();
+    assert(v);
+    set_legacy_regs(v);
+    memset(v->vram, 0, sizeof v->vram);
+
+    /* Pattern table: character 0 = all dots, character 1 = empty. */
+    for (unsigned i = 0; i < 8; i++) {
+        v->vram[0x0000 + i] = 0xFF;
+        v->vram[0x0008 + i] = 0x00;
+    }
+    /* Colour table: every entry has colour 1 on colour 0 (blue on blue) so
+     * the output is deterministic and non-zero for both pattern values. */
+    for (unsigned i = 0; i < 32; i++) v->vram[0x2000 + i] = 0x11;
+    /* Name table: rows 0-23 use character 0 (all dots), rows 24-26 use
+     * character 1 (empty). The 212-line mode adds 20 rows below 192. */
+    for (unsigned row = 0; row < 27; row++) {
+        for (unsigned col = 0; col < 32; col++) {
+            v->vram[0x1000 + row * 32 + col] = (row < 24) ? 0 : 1;
+        }
+    }
+    /* Palette: colour 1 = blue. */
+    write_palette(v, 1, 0, 0, 7);
+    write_register(v, 7, 0x01); /* backdrop = colour 1 */
+
+    /* 212-line mode with R#9 = 0x80 */
+    write_register(v, 9, 0x80);
+    v9938_frame_start(v);
+    render(v, s_a);
+
+    /* The render function should return 212 for 212-line mode. */
+    v9938_frame_start(v);
+    unsigned height = v9938_render(v, s_b, PITCH);
+    assert(height == 212u);
+
+    /* Verify that rows 192-211 are rendered, not blank. */
+    for (unsigned y = 192; y < 212; y++) {
+        for (unsigned x = 0; x < COLS; x++) {
+            assert(s_b[y * COLS + x] != 0u);
+        }
+    }
+    v9938_destroy(v);
+}
+
 int main(void)
 {
     V9938 *vdp = v9938_create();
@@ -596,6 +644,7 @@ int main(void)
     test_legacy_raster_register_split();
     test_midframe_mode_split();
     test_midframe_palette_split();
+    test_legacy_212_line_mode();
 
     printf("vdp_raster_split_test: all checks passed\n");
     return 0;

@@ -179,9 +179,9 @@ Unchecked items are not implemented/verified, even if some happy paths work.
 
 ### VDP scanout
 
-- [ ] GRAPHIC1-7 and MULTICOLOR mode coverage, including 192/212-line
+- [x] GRAPHIC1-7 and MULTICOLOR mode coverage, including 192/212-line
       selection where applicable. GRAPHIC1/2 and MULTICOLOR now have
-      per-raster register/palette state; 212-line legacy scanout remains open.
+      per-raster register/palette state and 212-line legacy scanout.
 - [x] Full native horizontal resolution for SCREEN 6/7 and TEXT2: 512 dots
       end-to-end (renderer, blit, PPM/capture, replay).
 - [x] TEXT2 80-column text renderer: 6-dot glyphs between 8-dot borders,
@@ -199,7 +199,7 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       legacy/bitmap mode changes, and mid-frame palette writes now have
       host-tested per-line coverage (`test_legacy_raster_register_split`,
       `test_midframe_mode_split`, `test_midframe_palette_split`). **Still
-      open:** external superimposition, 212-line legacy scanout, and hardware
+      open:** external superimposition and hardware
       verification. Do not mark the combined checklist item complete yet.
 - [ ] Tile-table masking/vertical scroll, R#18 set-adjust and border placement.
 - [ ] R#9 interlace and even/odd page selection, field status and output.
@@ -276,6 +276,23 @@ results separate in reports.
 
 ### 2026-12-09
 
+- Legacy 212-line scanout: `v9938_render()` previously capped legacy
+  SCREEN 1-3 output at 192 rows even when R#9 bit 7 selected 212 lines, and
+  `tms9918_render_line` had a hardcoded `y >= 192` early return plus a
+  `y1 > 192` cap. The renderer now passes the actual 192/212 height through
+  the TMS9918 adapter, and the legacy tile renderers use the caller's
+  `y0/y1` range instead of a hardcoded 24-row name-table limit, so 212-line
+  legacy modes scan all 27 character rows. The split test ROMs now fill the
+  full 27-row name table so rows 192-211 are deterministic (red/black block
+  continuation) rather than leftover VRAM. Host regressions:
+  `host-test/vdp_raster_split_test.c` `test_legacy_212_line_mode` verifies
+  `v9938_render` returns 212 and rows 192-211 contain rendered content;
+  `host-test/run_vdp_test_rom_test.sh` passes all four generated ROMs with the
+  updated 27-row name table, including ASan/UBSan; `run_v9938_test.sh`
+  (normal + ASan/UBSan), MSX1/MSX2 600-frame boot, Coleco and framebuffer
+  blit suites pass. Pi 3 `make -C src/app RASPPI=3` passes (`msx.img`
+  587,560 bytes, `_end=0x001aeb60 <= 0x208000`). Hardware verification of the
+  new 27-row test ROMs is pending.
 - Legacy tile and split-raster tranche: `V9938_LineState` now carries the
   display/mode registers and a per-line palette snapshot. `v9938_render()`
   dispatches each row through the mode in force on that row: native

@@ -105,9 +105,7 @@ static void check_rom(const char *path, int split, int block_pattern)
             uint32_t background = split && y >= 100 ? RED : GREEN;
             uint32_t expected;
 
-            if (split && y >= 192)
-                expected = BLACK;
-            else if (block_pattern)
+            if (block_pattern)
                 expected = (((x / 8) + (y / 8)) & 1) == 0
                          ? BLACK : background;
             else {

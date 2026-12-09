@@ -171,7 +171,7 @@ def build(path, split, block_pattern=False):
     emit_setup(a, split, block_pattern)
     emit_copy_to_vram(a, "pattern_data", 2048,
                       "copy_patterns", "copy_patterns_loop")
-    emit_copy_to_vram(a, "name_data", 32 * 24,
+    emit_copy_to_vram(a, "name_data", 32 * (27 if split else 24),
                       "copy_names", "copy_names_loop")
     emit_copy_to_vram(a, "color_data", 32,
                       "copy_colors", "copy_colors_loop")
@@ -188,7 +188,7 @@ def build(path, split, block_pattern=False):
             else:
                 a.db(0x80 >> (ch & 7))
     a.label("name_data")
-    for row in range(24):
+    for row in range(27 if split else 24):
         for col in range(32):
             if block_pattern:
                 a.db(1 if ((row + col) & 1) == 0 else 2)

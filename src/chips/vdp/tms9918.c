@@ -178,8 +178,7 @@ static void render_text(const TMS9918 *vdp, uint32_t *out, int pitch,
                         int cols, int gpx, int fg, int bg,
                         int y0, int y1) {
     const UInt32 mask = vdp->vram_size - 1;
-    const int rows = 24;
-    for (int row = y0 >> 3; row < rows && row < ((y1 + 7) >> 3); row++) {
+    for (int row = y0 >> 3; row < ((y1 + 7) >> 3); row++) {
         for (int col = 0; col < cols; col++) {
             /* Text-mode glyphs come from the fixed TMS9918A ROM font, not VRAM. */
             UInt8 ch = vdp->vram[(name_ba + (UInt32)(row * cols + col)) & mask];
@@ -202,9 +201,9 @@ static void render_text(const TMS9918 *vdp, uint32_t *out, int pitch,
 static void render_graphics1(const TMS9918 *vdp, uint32_t *out, int pitch,
                              UInt32 name_ba, UInt32 pat_ba, UInt32 col_ba,
                              int backdrop, int y0, int y1) {
-    const int cols = 32, rows = 24;
+    const int cols = 32;
     const UInt32 mask = vdp->vram_size - 1;
-    for (int row = y0 >> 3; row < rows && row < ((y1 + 7) >> 3); row++) {
+    for (int row = y0 >> 3; row < ((y1 + 7) >> 3); row++) {
         for (int col = 0; col < cols; col++) {
             UInt8 ch = vdp->vram[(name_ba + (UInt16)(row * cols + col)) & mask];
             /* Graphics1 color table: one byte per 8 chars, high nibble = fg. */
@@ -230,7 +229,7 @@ static void render_graphics1(const TMS9918 *vdp, uint32_t *out, int pitch,
 static void render_graphics2(const TMS9918 *vdp, uint32_t *out, int pitch,
                              UInt32 name_ba, int backdrop, int reg3,
                              int reg4, int y0, int y1) {
-    const int cols = 32, rows = 24;
+    const int cols = 32;
     const UInt32 mask = vdp->vram_size - 1;
     /* GRAPHICS 2 window decode, following openMSX VDP::updateColorBase /
      * updatePatternBase.  Each table is a setMask() window whose address is
@@ -246,7 +245,7 @@ static void render_graphics2(const TMS9918 *vdp, uint32_t *out, int pitch,
     const UInt32 pat_eff = vdp->extended_vram
         ? (((UInt32)reg4 << 11) | 0x7FF) & mask
         : ((((UInt32)reg4 << 11) | (((UInt32)reg3 & 0x1F) << 6) | 0x003F) & mask);
-    for (int row = y0 >> 3; row < rows && row < ((y1 + 7) >> 3); row++) {
+    for (int row = y0 >> 3; row < ((y1 + 7) >> 3); row++) {
         for (int col = 0; col < cols; col++) {
             /* openMSX renderGraphic2 (CharacterConverter.cc):
              *   quarter8 = (((line / 8) * 32) & ~0xFF) * 8   -> (row / 8) << 11
@@ -461,7 +460,7 @@ static void tms9918_render_region(TMS9918 *vdp, uint32_t *out, int pitch,
                                   const uint32_t *palette) {
     int pitch_px = pitch / 4;
     if (pitch_px < 256 || y0 < 0 || y1 <= y0) return;
-    if (y1 > 192) y1 = 192;
+    /* Allow 212-line mode for V9938 legacy modes. */
     vdp->render_y0 = y0;
     vdp->render_y1 = y1;
     vdp->render_palette = palette;
@@ -527,6 +526,7 @@ void tms9918_render(TMS9918 *vdp, uint32_t *out, int pitch)
 void tms9918_render_line(TMS9918 *vdp, uint32_t *out, int pitch,
                          unsigned y, const uint32_t *palette)
 {
-    if (!vdp || y >= 192) return;
+    /* Allow 212-line mode for V9938 legacy modes. */
+    if (!vdp || y >= 212) return;
     tms9918_render_region(vdp, out, pitch, (int)y, (int)y + 1, palette);
 }
