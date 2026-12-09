@@ -1019,6 +1019,71 @@ static void test_even_odd_page_selection(void)
     v9938_destroy(v);
 }
 
+/* R#9 bit 1 selects PAL timing (313 lines, 50 Hz) and is fixed at frame
+ * start (openMSX VDP::frameStart). The PAL top border is 36 lines and the
+ * S#2 VR bit marks vertical retrace outside the active display. */
+static void test_pal_frame_timing_and_vr(void)
+{
+    V9938 *v = v9938_create();
+    assert(v);
+    set_screen5_regs(v);
+    write_register(v, 9, 0x82);  /* PAL, 212-line */
+    v9938_frame_start(v);
+    assert(v9938_pal_timing(v));
+    assert(v9938_frame_lines(v) == V9938_PAL_LINES);
+    /* PAL 212-line origin = 3+13+36+0+7 = 59; frame time zero is the end
+     * of the active area, line 59+212 = 271. */
+    assert(v->currentLine == 271);
+
+    v9938_set_frame_time(v, 0, 429545);
+    assert(v->currentLine == 271);
+    assert(v->status[2] & 0x40);  /* VBlank: VR set */
+
+    /* Active row 0 (line 59): VR clear. */
+    unsigned offset = (59 + V9938_PAL_LINES - 271) % V9938_PAL_LINES;
+    unsigned elapsed = (offset * 429545u + V9938_PAL_LINES - 1) /
+                       V9938_PAL_LINES;
+    v9938_set_frame_time(v, elapsed, 429545);
+    assert(v->currentLine == 59);
+    assert(!(v->status[2] & 0x40));
+
+    /* The line immediately before the active area is still display time. */
+    offset = (58 + V9938_PAL_LINES - 271) % V9938_PAL_LINES;
+    elapsed = (offset * 429545u + V9938_PAL_LINES - 1) / V9938_PAL_LINES;
+    v9938_set_frame_time(v, elapsed, 429545);
+    assert(v->currentLine == 58);
+    assert(!(v->status[2] & 0x40));
+
+    /* Top border line 10: VR set. */
+    offset = (10 + V9938_PAL_LINES - 271) % V9938_PAL_LINES;
+    elapsed = (offset * 429545u + V9938_PAL_LINES - 1) / V9938_PAL_LINES;
+    v9938_set_frame_time(v, elapsed, 429545);
+    assert(v->currentLine == 10);
+    assert(v->status[2] & 0x40);
+
+    /* R#19 line interrupt uses the PAL line count and top border. */
+    write_register(v, 0, 0x16);
+    write_register(v, 19, 100);
+    write_register(v, 23, 0);
+    v9938_frame_start(v);
+    v->hintPending = 0;
+    offset = (159 + V9938_PAL_LINES - 271) % V9938_PAL_LINES;
+    elapsed = (offset * 429545u + V9938_PAL_LINES - 1) / V9938_PAL_LINES;
+    v9938_set_frame_time(v, elapsed, 429545);
+    assert(v->currentLine == 159);
+    assert(v->hintPending);
+
+    /* PAL timing is fixed at frame start: a mid-frame R#9 write does not
+     * change the line count until the next frame boundary. */
+    write_register(v, 9, 0x80);
+    assert(v9938_frame_lines(v) == V9938_PAL_LINES);
+    v9938_frame_start(v);
+    assert(!v9938_pal_timing(v));
+    assert(v9938_frame_lines(v) == V9938_FRAME_LINES);
+    assert(v->currentLine == 244);
+    v9938_destroy(v);
+}
+
 int main(void)
 {
     V9938 *vdp = v9938_create();
@@ -1048,6 +1113,7 @@ int main(void)
     test_r18_vertical_set_adjust();
     test_interlace_field_toggle();
     test_even_odd_page_selection();
+    test_pal_frame_timing_and_vr();
 
     printf("vdp_raster_split_test: all checks passed\n");
     return 0;

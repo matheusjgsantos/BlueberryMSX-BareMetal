@@ -3212,7 +3212,7 @@ void CKernel::CaptureFrameAndVdp (void)
 			if (pV9938->lineStateValid)
 			{
 				nRasterTransitions = 1;
-				for (unsigned i = 1; i < V9938_FRAME_LINES; i++)
+				for (unsigned i = 1; i < v9938_frame_lines(pV9938); i++)
 				{
 					if (memcmp (&pV9938->lineState[i - 1],
 						    &pV9938->lineState[i],
@@ -3229,7 +3229,7 @@ void CKernel::CaptureFrameAndVdp (void)
 				nUsed += (unsigned)n;
 			if (pV9938->lineStateValid && nUsed < nCommandLogSize)
 			{
-				for (unsigned i = 0; i < V9938_FRAME_LINES &&
+				for (unsigned i = 0; i < v9938_frame_lines(pV9938) &&
 				     nUsed < nCommandLogSize; i++)
 				{
 					if (i != 0 && memcmp (&pV9938->lineState[i - 1],

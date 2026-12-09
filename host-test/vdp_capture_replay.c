@@ -42,7 +42,7 @@ int main(int argc, char **argv)
                             &y, &r2, &r7, &r23, &r25, &r26, &r27,
                             &r1, &r5, &r6, &r8, &r11);
         if (fields != 7 && fields != 12) continue;
-        if (y >= V9938_FRAME_LINES) {
+        if (y >= V9938_MAX_FRAME_LINES) {
             fprintf(stderr, "invalid raster line %u\n", y);
             fclose(fp); v9938_destroy(v); return 1;
         }
@@ -57,7 +57,8 @@ int main(int argc, char **argv)
             .r8 = fields == 12 ? r8 : v->reg[8],
             .r11 = fields == 12 ? r11 : v->reg[11]
         };
-        for (unsigned i = y; i < V9938_FRAME_LINES; i++) v->lineState[i] = state;
+        if (y >= V9938_FRAME_LINES) v->palTiming = 1;
+        for (unsigned i = y; i < V9938_MAX_FRAME_LINES; i++) v->lineState[i] = state;
         transitions++;
     }
     fclose(fp);

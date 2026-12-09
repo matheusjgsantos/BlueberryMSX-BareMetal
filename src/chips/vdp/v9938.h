@@ -14,6 +14,10 @@ extern "C" {
 
 /* NTSC V9938 frame height in raster lines. */
 #define V9938_FRAME_LINES 262
+/* PAL frame height (R#9 bit 1 selects PAL timing). */
+#define V9938_PAL_LINES 313
+/* Largest frame height; the per-raster-line state is sized for this. */
+#define V9938_MAX_FRAME_LINES 313
 /* Maximum active display rows produced by v9938_render(). Callers must size
  * output buffers for this many rows; the function reports the actual height. */
 #define V9938_MAX_DISPLAY_LINES 212
@@ -139,9 +143,12 @@ typedef struct {
     /* Per-raster-line display state for the frame currently being scanned.
      * lineStateValid is cleared until the host announces a frame boundary, so
      * a bare v9938_write/render sequence keeps using one register snapshot. */
-    V9938_LineState lineState[V9938_FRAME_LINES];
+    V9938_LineState lineState[V9938_MAX_FRAME_LINES];
     uint8_t lineStateValid;
     uint16_t currentLine;
+    /* R#9 bit 1 selects PAL timing (313 lines, 50 Hz). The reference fixes
+     * this at frame start (openMSX VDP::frameStart). */
+    uint8_t palTiming;
     /* TEXT2 blink. R#13 high/low nibble select the ON/OFF period in units of
      * ten frames and R#12 supplies the alternate colours; the phase toggles on
      * the frame clock (openMSX VDP::frameStart). The undocumented R#1 bit 2
@@ -161,6 +168,10 @@ int v9938_irq_pending(const V9938 *vdp);
 /* R#9 bit 3 interlace enable and S#2 bit 1 even/odd field status. */
 int v9938_interlaced(const V9938 *vdp);
 int v9938_field_odd(const V9938 *vdp);
+/* R#9 bit 1 PAL timing (fixed at frame start) and the resulting frame
+ * height in raster lines (262 NTSC / 313 PAL). */
+int v9938_pal_timing(const V9938 *vdp);
+unsigned v9938_frame_lines(const V9938 *vdp);
 
 /* Announce the start of a scanned frame: the per-raster-line display state is
  * seeded from the current registers and subsequent register writes are

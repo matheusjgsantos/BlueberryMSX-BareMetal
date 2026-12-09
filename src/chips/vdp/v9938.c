@@ -141,13 +141,24 @@ static uint8_t pixel_get(const V9938 *v, unsigned m, unsigned x, unsigned y)
 }
 
 /* Raster origin of the display area. Mirrors the reference VDP
- * scheduleDisplayStart: 3 vsync + 13 top erase + 9 top border lines, ten
- * lines less in 212-line mode (212-line mode starts the active area ten
- * lines earlier), plus the R#18 vertical set-adjust. */
+ * scheduleDisplayStart: 3 vsync + 13 top erase + top border (9 NTSC, 36 PAL)
+ * lines, ten lines less in 212-line mode (212-line mode starts the active
+ * area ten lines earlier), plus the R#18 vertical set-adjust. */
 static unsigned display_line_zero(const V9938 *v)
 {
-    return 3u + 13u + 9u + ((v->reg[9] & 0x80) ? 0u : 10u) +
+    return 3u + 13u + (v->palTiming ? 36u : 9u) +
+           ((v->reg[9] & 0x80) ? 0u : 10u) +
            (((v->reg[18] >> 4) ^ 0x07) & 0x0Fu);
+}
+
+unsigned v9938_frame_lines(const V9938 *v)
+{
+    return v && v->palTiming ? V9938_PAL_LINES : V9938_FRAME_LINES;
+}
+
+int v9938_pal_timing(const V9938 *v)
+{
+    return v && v->palTiming;
 }
 
 /* Raster line where the R#19 line (H-blank) interrupt is pulsed. R#19 counts
@@ -156,7 +167,7 @@ static unsigned display_line_zero(const V9938 *v)
 static unsigned hint_line(const V9938 *v)
 {
     return (display_line_zero(v) + ((v->reg[19] - v->reg[23]) & 0xFFu)) %
-           V9938_FRAME_LINES;
+           v9938_frame_lines(v);
 }
 
 static void line_state_current(const V9938 *v, V9938_LineState *ls)
@@ -197,13 +208,14 @@ static void line_state_record(V9938 *v)
     unsigned first;
     if (!v->lineStateValid) return;
     line_state_current(v, &ls);
-    first = v->currentLine < V9938_FRAME_LINES ? v->currentLine : 0;
+    unsigned frameLines = v9938_frame_lines(v);
+    first = v->currentLine < frameLines ? v->currentLine : 0;
 
     unsigned activeEnd = display_line_zero(v) +
                          ((v->reg[9] & 0x80) ? 212u : 192u);
     if (v->currentLine >= activeEnd)
         first = 0;
-    for (unsigned i = first; i < V9938_FRAME_LINES; i++)
+    for (unsigned i = first; i < frameLines; i++)
         v->lineState[i] = ls;
 }
 
@@ -212,7 +224,8 @@ static void line_state_record(V9938 *v)
 static unsigned frame_line_for_row(const V9938 *v, unsigned y)
 {
     unsigned line = display_line_zero(v) + y;
-    return line < V9938_FRAME_LINES ? line : V9938_FRAME_LINES - 1;
+    unsigned frameLines = v9938_frame_lines(v);
+    return line < frameLines ? line : frameLines - 1;
 }
 
 static const V9938_LineState *line_state_for_row(const V9938 *v, unsigned y,
@@ -233,11 +246,15 @@ void v9938_frame_start(V9938 *v)
      * start (openMSX VDP::frameStart / blueMSX vdpStatus[2] ^= 0x02), so
      * software can use it to detect the field and interlace page. */
     v->status[2] ^= 0x02;
+    /* R#9 bit 1 selects PAL timing; the reference fixes it at frame start
+     * (openMSX VDP::frameStart). */
+    v->palTiming = (v->reg[9] & 0x02) != 0;
+    unsigned frameLines = v9938_frame_lines(v);
     line_state_current(v, &ls);
-    for (unsigned i = 0; i < V9938_FRAME_LINES; i++) v->lineState[i] = ls;
+    for (unsigned i = 0; i < frameLines; i++) v->lineState[i] = ls;
     v->currentLine = (uint16_t)((display_line_zero(v) +
                       ((v->reg[9] & 0x80) ? 212u : 192u)) %
-                      V9938_FRAME_LINES);
+                      frameLines);
     v->lineStateValid = 1;
 
     /* TEXT2 blink runs on the frame clock: R#13's high nibble is the ON period
@@ -257,15 +274,19 @@ void v9938_set_frame_time(V9938 *v, unsigned elapsed, unsigned frameTicks)
 {
     unsigned base, offset, previous;
     if (!v || !frameTicks) return;
+    unsigned frameLines = v9938_frame_lines(v);
+    unsigned displayStart = display_line_zero(v);
+    unsigned displayHeight = (v->reg[9] & 0x80) ? 212u : 192u;
     /* The vertical (frame) interrupt is raised when the display area ends, so
      * frame time zero is the bottom of the active area. */
-    base = display_line_zero(v) + ((v->reg[9] & 0x80) ? 212u : 192u);
-    /* frame_ticks is one NTSC frame (357954 master ticks), so the product
-     * stays within 32 bits and this can be called at CPU instruction cadence. */
-    unsigned scaled = elapsed * V9938_FRAME_LINES;
+    base = displayStart + displayHeight;
+    /* frame_ticks is one frame (NTSC 357954 or PAL 429545 master ticks), so
+     * the product stays within 32 bits and this can be called at CPU
+     * instruction cadence. */
+    unsigned scaled = elapsed * frameLines;
     offset = scaled / frameTicks;
     previous = v->currentLine;
-    v->currentLine = (uint16_t)((base + offset) % V9938_FRAME_LINES);
+    v->currentLine = (uint16_t)((base + offset) % frameLines);
     /* Line (H-blank) interrupt: latch when the beam reaches the line selected
      * by R#19, but only while R#0 bit 4 (IE1) enables it - the reference only
      * raises INT_IE1 from onHint() in that case. The flag is reported and
@@ -276,6 +297,13 @@ void v9938_set_frame_time(V9938 *v, unsigned elapsed, unsigned frameTicks)
         v->hintPending = 1;
         v->irq = 1;
     }
+    /* S#2 bit 6 (VR): vertical retrace. openMSX VDP::getStatusReg2 reports
+     * VR outside the active display, including the line before it starts. */
+    if ((v->currentLine + 1u < displayStart) ||
+        (v->currentLine >= displayStart + displayHeight))
+        v->status[2] |= 0x40;
+    else
+        v->status[2] &= (uint8_t)~0x40;
     /* openMSX VDP::getHR(): in graphics modes HR is high for 312 of the 1368
      * master clocks in each line. Frame time zero is VSCAN, aligned with the
      * display-start horizontal phase (HSYNC + left erase = 202 clocks). */
@@ -520,11 +548,12 @@ static void sync_d0_command_busy(V9938 *v)
 static unsigned hmmm_timing_per_byte(const V9938 *v)
 {
 	static const uint8_t timing[4] = { 92, 136, 92, 97 };
+	unsigned frameLines = v9938_frame_lines(v);
 	unsigned mode = v->reg[8] & 0x02;
 	unsigned displayHeight = (v->reg[9] & 0x80) ? 212u : 192u;
 	unsigned displayStart = display_line_zero(v);
-	unsigned line = (v->currentLine + V9938_FRAME_LINES - displayStart) %
-			V9938_FRAME_LINES;
+	unsigned line = (v->currentLine + frameLines - displayStart) %
+			frameLines;
 	if ((v->reg[1] & 0x40) && line < displayHeight)
 		mode |= 1;
 	return timing[mode];
@@ -1594,7 +1623,8 @@ unsigned v9938_display_width(const V9938 *vdp)
     /* A frame can change mode mid-scan. Preserve every dot from every line
      * by using the widest mode that appears in the captured line state. */
     unsigned width = 256;
-    for (unsigned i = 0; i < V9938_FRAME_LINES; i++) {
+    unsigned frameLines = v9938_frame_lines(vdp);
+    for (unsigned i = 0; i < frameLines; i++) {
         unsigned w = line_state_width(&vdp->lineState[i]);
         if (w > width) width = w;
     }

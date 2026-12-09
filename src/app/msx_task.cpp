@@ -21,10 +21,10 @@ extern "C"
 #include "v9938.h"
 }
 
-// Per-frame CPU budget in R800 master-clock ticks (21477270/60). msx_step_frame
-// runs until this much emulated time has elapsed, matching the reference
-// blueMSX board's timer-driven execution rather than a fixed instruction count.
-#define VDP_FRAME_TICKS	MSX_FRAME_TICKS
+// Per-frame CPU budget in R800 master-clock ticks. msx_step_frame runs until
+// this much emulated time has elapsed, matching the reference blueMSX board's
+// timer-driven execution rather than a fixed instruction count. The budget
+// follows the VDP timing: NTSC 60 Hz, or PAL 50 Hz when R#9 bit 1 is set.
 #define HEARTBEAT_FRAMES	120
 #define OVERLAY_REDRAW_MS	16
 
@@ -377,7 +377,7 @@ void CMsxTask::Run (void)
 			bPacingActive = false;
 			if (m_pKernel->TakeStepRequest ())
 			{
-				msx_step_frame (machine, VDP_FRAME_TICKS);
+				msx_step_frame (machine, msx_frame_ticks (machine));
 				m_pKernel->IncFrames ();
 			}
 			msx_spin_us (5000);
@@ -393,6 +393,8 @@ void CMsxTask::Run (void)
 		}
 
 		unsigned nFrameStart = CTimer::GetClockTicks ();
+		unsigned nFrameTicks = msx_frame_ticks (machine);
+		unsigned nFrameHz = nFrameTicks == MSX_FRAME_TICKS_PAL ? 50 : 60;
 		if (!bPacingActive)
 		{
 			frame_pacer_reset (&Pacer, nFrameStart);
@@ -403,7 +405,7 @@ void CMsxTask::Run (void)
 		}
 
 		m_pKernel->SetInStep (TRUE);
-		msx_step_frame (machine, VDP_FRAME_TICKS);
+		msx_step_frame (machine, msx_frame_ticks (machine));
 		m_pKernel->SetInStep (FALSE);
 		m_pKernel->IncFrames ();
 
@@ -566,7 +568,7 @@ void CMsxTask::Run (void)
 		unsigned nWork = nNow - nFrameStart;
 		nWorkTotal += nWork;
 		if (nWork > nWorkMax) nWorkMax = nWork;
-		unsigned nSleep = frame_pacer_finish (&Pacer, nNow);
+		unsigned nSleep = frame_pacer_finish_hz (&Pacer, nNow, nFrameHz);
 		if (nSleep != 0)
 		{
 			msx_spin_us (nSleep);
@@ -581,7 +583,7 @@ void CMsxTask::Run (void)
 			char sBuf[160];
 			snprintf (sBuf, sizeof(sBuf),
 				"PACE: target=%u fps=%u.%02u work_avg_us=%u work_max_us=%u late=%u resync=%u",
-				(unsigned) FRAME_TARGET_HZ, nFPS100 / 100, nFPS100 % 100,
+				(unsigned) nFrameHz, nFPS100 / 100, nFPS100 % 100,
 				(unsigned) (nWorkTotal / nWindowFrames), nWorkMax,
 				Pacer.late - nLastLate, Pacer.resync - nLastResync);
 			m_pKernel->LogLine (sBuf);

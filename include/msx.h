@@ -185,7 +185,13 @@ void msx_set_bus_callbacks(MSX_Machine *machine,
  * matches the reference blueMSX MSX board and keeps CPU-bound games at the
  * correct speed. */
 #define MSX_FRAME_TICKS 357954   /* R800_MASTER_FREQUENCY (21477270) / 60 */
+#define MSX_FRAME_TICKS_PAL 429545 /* R800_MASTER_FREQUENCY (21477270) / 50 */
 int msx_step_frame(MSX_Machine *machine, int frame_ticks);
+
+/* Frame duration for the machine's current video timing. MSX2 uses PAL
+ * (50 Hz) when R#9 bit 1 is set; all other profiles/modes use NTSC (60 Hz).
+ * The host frame pacer uses this to match the emulated VDP timing. */
+unsigned msx_frame_ticks(const MSX_Machine *machine);
 
 /* Report how far the CPU is into the current frame (elapsed and total in R800
  * master ticks). msx_step_frame() keeps this up to date; an alternative

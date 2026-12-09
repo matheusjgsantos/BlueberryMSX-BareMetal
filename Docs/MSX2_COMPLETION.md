@@ -223,7 +223,15 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       odd-field half-line offset and two-field composition are presentation
       concerns outside the VDP renderer. Host-tested; hardware verification
       pending.
-- [ ] NTSC/PAL frame timing/pacing and beam/status consistency.
+- [x] NTSC/PAL frame timing/pacing and beam/status consistency. R#9 bit 1
+      selects PAL timing (313 lines, 50 Hz) and is latched at frame start;
+      `v9938_frame_lines()`/`v9938_pal_timing()` expose it, `display_line_zero`
+      uses the 36-line PAL top border, and `v9938_set_frame_time` maps the
+      frame using the active line count. The app now uses `msx_frame_ticks()`
+      (NTSC 357954 / PAL 429545) for CPU/VDP time and a 60/50 Hz frame pacer
+      (`frame_pacer_finish_hz`). S#2 VR (bit 6) is computed from the beam
+      position outside the active display, HR/EO are preserved, and S#0 F /
+      S#2 VR are independent. Host-tested; hardware verification pending.
 
 ### Commands and status
 
@@ -295,6 +303,30 @@ results separate in reports.
 ## Verification record
 
 ### 2026-12-09
+
+- NTSC/PAL timing and beam status: added `V9938_PAL_LINES` 313 and
+  `V9938_MAX_FRAME_LINES`, `V9938.palTiming` latched at frame start from
+  R#9 bit 1 (openMSX `VDP::frameStart`), `v9938_frame_lines()` and
+  `v9938_pal_timing()`. `display_line_zero` uses the 36-line PAL top border
+  (NTSC 9), and `v9938_set_frame_time` uses the active line count for beam
+  mapping, the R#19 line interrupt, and S#2 VR (bit 6, set outside the
+  active display plus the one-line pre-display window openMSX uses). The
+  `lineState` array is 313 lines; kernel raster diagnostics use the active
+  count and `vdp_capture_replay` accepts 313-line captures (infers PAL).
+  App pacing: `MSX_FRAME_TICKS_PAL` 429545, `msx_frame_ticks()` (R#9 bit 1
+  -> 50 Hz), `msx_task.cpp` uses it for `msx_step_frame` and
+  `frame_pacer_finish_hz(&Pacer, nNow, nFrameHz)`; `frame_pacer_finish`
+  remains a 60 Hz wrapper for the existing host test. Audio stays
+  wall-clock based, so it follows the 50/60 Hz frame rate automatically.
+  New regressions in `host-test/vdp_raster_split_test.c`:
+  `test_pal_frame_timing_and_vr` (PAL line count/origin, frame-time mapping,
+  VR in VBlank/active/top border, PAL R#19 interrupt, fixed-at-frame-start
+  latch, NTSC restore). `bash host-test/run_v9938_test.sh` (normal +
+  ASan/UBSan), `run_vdp_test_rom_test.sh` (normal + ASan/UBSan), MSX1/MSX2
+  boot, Coleco, framebuffer blit, Circle FAT path, and
+  `host-test/frame_pacer_test.c` pass. Pi 3 `make -C src/app RASPPI=3`
+  passes (`msx.img` 587,816 bytes, `_end=0x001aec60 <= 0x208000`). Hardware
+  verification pending.
 
 - R#9 interlace/even-odd: `v9938_frame_start()` now toggles S#2 bit 1 (EO)
   on every frame boundary (openMSX `VDP::frameStart`, blueMSX

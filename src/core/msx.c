@@ -931,6 +931,14 @@ int msx_step_frame(MSX_Machine *machine, int frame_ticks) {
     return (int) n;
 }
 
+unsigned msx_frame_ticks(const MSX_Machine *machine)
+{
+    if (machine && machine->machineType == MSX_MACHINE_MSX2 &&
+        (v9938_peek_register((const V9938 *)machine->vdp, 9) & 0x02))
+        return MSX_FRAME_TICKS_PAL;
+    return MSX_FRAME_TICKS;
+}
+
 /* Render the PSG into nSamples mono samples covering nMasterCycles master
  * clocks (3579545 Hz). Call once per emulated frame from the host loop: the
  * core has no cycle counter, so the host passes the time it actually spent.
