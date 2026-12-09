@@ -114,8 +114,12 @@ tools/hwlab/hwlab shot
 ```
 
 `control` skips interleaved log lines and returns the first `+` or `-ERR`
-protocol response. `UI F10`/`SHOT` queue the normal capture action; capture
-files go to the data partition's configured `capture.dir`.
+protocol response. Read-only commands (`PING`, `STATUS`, `VDP`, `VIDEO`, `PEEK`,
+`HELP`) retry a lost reply up to three times; state-changing commands are sent
+once only. `VDP` and `VIDEO` expose non-destructive VDP/framebuffer diagnostics.
+`UI F10`/`SHOT` queue the normal capture action; capture files go to the data
+partition's configured `capture.dir`. Use the block-pattern test ROMs for HD31
+captures; one-pixel stripes alias into a solid dark image.
 
 ## Deployment paths
 

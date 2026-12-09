@@ -9,6 +9,8 @@ import os
 
 OUT = os.path.join(os.path.dirname(__file__), "VDP_LEGACY.ROM")
 OUT_SPLIT = os.path.join(os.path.dirname(__file__), "VDP_SPLIT.ROM")
+OUT_BLOCKS = os.path.join(os.path.dirname(__file__), "VDP_BLOCKS.ROM")
+OUT_SPLIT_BLOCKS = os.path.join(os.path.dirname(__file__), "VDP_SPLIT_BLOCKS.ROM")
 
 
 class Asm:
@@ -131,7 +133,7 @@ def emit_setup(a, split=False):
     a.db(0xC9)
 
 
-def build(path, split):
+def build(path, split, block_pattern=False):
     a = Asm()
     # MSX cartridge header: AB, init, then ten reserved bytes.
     a.db(ord("A"), ord("B"))
@@ -174,14 +176,21 @@ def build(path, split):
     a.label("pattern_data")
     for ch in range(256):
         for row in range(8):
-            if row & 1:
+            if block_pattern:
+                # Large, high-contrast tiles survive the HD31's scaling and
+                # avoid the aliasing that makes one-pixel stripes look solid.
+                a.db(0xFF if ch == 1 else 0x00)
+            elif row & 1:
                 a.db(0x01 << (ch & 7))
             else:
                 a.db(0x80 >> (ch & 7))
     a.label("name_data")
     for row in range(24):
         for col in range(32):
-            a.db((row * 32 + col) & 0xFF)
+            if block_pattern:
+                a.db(1 if ((row + col) & 1) == 0 else 2)
+            else:
+                a.db((row * 32 + col) & 0xFF)
     a.label("color_data")
     for _ in range(32):
         a.db(0xF1)                      # foreground 15, background 1
@@ -198,3 +207,5 @@ def build(path, split):
 if __name__ == "__main__":
     build(OUT, False)
     build(OUT_SPLIT, True)
+    build(OUT_BLOCKS, False, block_pattern=True)
+    build(OUT_SPLIT_BLOCKS, True, block_pattern=True)

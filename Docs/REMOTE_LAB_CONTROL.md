@@ -47,18 +47,25 @@ tools/hwlab/hwlab control --port /dev/ttyUSB0 --command 'KEY SPACE'
 tools/hwlab/hwlab control --port /dev/ttyUSB0 --command 'HOLD SPACE 500'
 tools/hwlab/hwlab control --port /dev/ttyUSB0 --command 'RELEASE ALL'
 tools/hwlab/hwlab control --port /dev/ttyUSB0 --command 'TYPE RUN'
-tools/hwlab/hwlab control --port /dev/ttyUSB0 --command 'ROM VDP_SPLIT.ROM'
+tools/hwlab/hwlab control --port /dev/ttyUSB0 --command 'ROM VDP_SPLIT_BLOCKS.ROM'
 tools/hwlab/hwlab control --port /dev/ttyUSB0 --command 'UI F11'
 tools/hwlab/hwlab control --port /dev/ttyUSB0 --command SHOT
 tools/hwlab/hwlab shot
 ```
 
-Commands currently supported by the firmware are `PING`, `STATUS`, `KEY`,
-`HOLD`, `RELEASE`, `TYPE`, `ROM`, `UI`, `SHOT`, `MENU`, `RESET`, `PAUSE`,
-`RESUME`, `REBOOT`, and `HELP`. `ROM <path>` loads a cartridge from the data
-partition and resets the machine. `RESET` resets the emulated machine;
-`REBOOT` restarts the board. `SHOT` queues the same F10 capture action used by
-the local UI.
+Commands currently supported by the firmware are `PING`, `STATUS`, `VDP`,
+`VIDEO`, `PEEK`, `KEY`, `HOLD`, `RELEASE`, `TYPE`, `ROM`, `UI`, `SHOT`, `MENU`,
+`RESET`, `PAUSE`, `RESUME`, `REBOOT`, and `HELP`. `ROM <path>` loads a
+cartridge from the data partition and resets the machine. `VDP` reports V9938
+registers/palette/VRAM samples without reading status ports; `VIDEO` reports
+the source frame and physical framebuffer hashes; `PEEK <hex>` reads a CPU
+memory address. `RESET` resets the emulated machine; `REBOOT` restarts the
+board. `SHOT` queues the same F10 capture action used by the local UI.
+
+The host retries a timed-out `PING`, `STATUS`, `VDP`, `VIDEO`, `PEEK`, or `HELP`
+up to three attempts. State-changing commands are never repeated automatically:
+the first copy may already have run even if its response was lost. The JSON
+result includes the attempt count.
 
 UART control remains available after the normal serial log kill switch because
 it depends on UART hardware availability (bus off), not on whether logging is

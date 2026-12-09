@@ -34,6 +34,7 @@ static uint32_t s_TempFrame [MSX_MAX_WIDTH * MSX_MAX_HEIGHT];
 static VDPBlitDumpFunc s_pDumpFunc = 0;
 static void *s_pDumpUser = 0;
 static unsigned long s_nFrame = 0;
+static int s_nLastBlitOk = 0;
 
 static void RenderMachine (MSX_Machine *pMsx)
 {
@@ -140,11 +141,34 @@ void VDPBlit_GetDiagnostics (char *pBuffer, unsigned nSize)
 		if (nRGB != (s_TempFrame[0] & 0xFFFFFFu)) nDifferent++;
 		nHash = (nHash ^ nRGB) * 16777619u;
 	}
+
+	unsigned long nFbDifferent = 0;
+	unsigned long nFbHash = 2166136261u;
+	if (s_pFrameBuffer != 0 && s_nWidth > 0 && s_nHeight > 0)
+	{
+		uint32_t nFirst = s_nDepth == 16
+			? ((const uint16_t *) s_pFrameBuffer)[0]
+			: ((const uint32_t *) s_pFrameBuffer)[0];
+		for (int y = 0; y < s_nHeight; y++)
+		{
+			const unsigned char *pRow = (const unsigned char *) s_pFrameBuffer +
+						    y * s_nPitchBytes;
+			for (int x = 0; x < s_nWidth; x++)
+			{
+				uint32_t nPixel = s_nDepth == 16
+					? ((const uint16_t *) pRow)[x]
+					: ((const uint32_t *) pRow)[x];
+				if (nPixel != nFirst) nFbDifferent++;
+				nFbHash = (nFbHash ^ nPixel) * 16777619u;
+			}
+		}
+	}
 	snprintf (pBuffer, nSize,
-		"VIDEO: ready=%u rgb0=%06X different=%u hash=%08X fb=%dx%d pitch=%d depth=%d",
+		"VIDEO: ready=%u rgb0=%06X different=%u hash=%08X fb=%dx%d pitch=%d depth=%d blit=%d fbd=%lu fbh=%08lX",
 		(unsigned) (s_pFrameBuffer != 0 && s_nFrame != 0),
 		(unsigned) (s_TempFrame[0] & 0xFFFFFFu), nDifferent,
-		(unsigned) nHash, s_nWidth, s_nHeight, s_nPitchBytes, s_nDepth);
+		(unsigned) nHash, s_nWidth, s_nHeight, s_nPitchBytes, s_nDepth,
+		s_nLastBlitOk, nFbDifferent, nFbHash);
 }
 
 // Strong override of the weak hook in msx.c: called once per VDP frame.
@@ -184,7 +208,7 @@ extern "C" void msx_frame_render (void *pMachine)
 		}
 	}
 
-	msx_blit_frame_strided (s_pFrameBuffer, s_nWidth, s_nHeight, s_nPitchBytes,
-		       s_nDepth, s_TempFrame, MSX_MAX_WIDTH, (int) s_nSourceWidth,
-		       (int) s_nSourceHeight);
+	s_nLastBlitOk = msx_blit_frame_strided (s_pFrameBuffer, s_nWidth, s_nHeight,
+		       s_nPitchBytes, s_nDepth, s_TempFrame, MSX_MAX_WIDTH,
+		       (int) s_nSourceWidth, (int) s_nSourceHeight);
 }

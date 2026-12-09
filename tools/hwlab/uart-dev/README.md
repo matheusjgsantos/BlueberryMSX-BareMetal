@@ -11,7 +11,7 @@ With the board booted and the CP2102 connected to the lab host:
 
 ```sh
 tools/hwlab/hwlab serial --seconds 30 --label msx2-boot
-tools/hwlab/hwlab control --port /dev/ttyUSB0 --command 'ROM VDP_SPLIT.ROM'
+tools/hwlab/hwlab control --port /dev/ttyUSB0 --command 'ROM VDP_SPLIT_BLOCKS.ROM'
 tools/hwlab/hwlab control --port /dev/ttyUSB0 --command PING
 tools/hwlab/hwlab control --port /dev/ttyUSB0 --command STATUS
 tools/hwlab/hwlab control --port /dev/ttyUSB0 --command 'KEY SPACE'

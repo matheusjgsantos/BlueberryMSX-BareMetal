@@ -1850,6 +1850,74 @@ void CKernel::HandleControlLine (const char *pLine)
 		RequestReset ();
 		CtrlReply ("+OK loading ROM");
 	}
+	else if (ctrl_streqi (pCmd, "VDP"))
+	{
+		if (m_pMachine == 0 || m_pMachine->vdp == 0 ||
+		    m_pMachine->machineType != MSX_MACHINE_MSX2)
+		{
+			CtrlReply ("-ERR no V9938");
+			return;
+		}
+		V9938 *pVdp = (V9938 *) m_pMachine->vdp;
+		char sBuf[256];
+		snprintf (sBuf, sizeof sBuf,
+			  "+VDP r0=%02X r1=%02X r2=%02X r3=%02X r4=%02X r7=%02X "
+			  "r8=%02X r9=%02X r19=%02X r23=%02X s0=%02X "
+			  "pal1=%u,%u,%u vram=%02X,%02X,%02X ls=%u",
+			  v9938_peek_register (pVdp, 0), v9938_peek_register (pVdp, 1),
+			  v9938_peek_register (pVdp, 2), v9938_peek_register (pVdp, 3),
+			  v9938_peek_register (pVdp, 4), v9938_peek_register (pVdp, 7),
+			  v9938_peek_register (pVdp, 8), v9938_peek_register (pVdp, 9),
+			  v9938_peek_register (pVdp, 19), v9938_peek_register (pVdp, 23),
+			  v9938_peek_status (pVdp, 0),
+			  pVdp->palette[1][0], pVdp->palette[1][1], pVdp->palette[1][2],
+			  pVdp->vram[0x0000], pVdp->vram[0x1800], pVdp->vram[0x2000],
+			  pVdp->lineStateValid);
+		CtrlReply (sBuf);
+	}
+	else if (ctrl_streqi (pCmd, "VIDEO"))
+	{
+		char sBuf[220];
+		VDPBlit_GetDiagnostics (sBuf, sizeof sBuf);
+		VDPBlitTarget target;
+		if (VDPBlit_GetTarget (&target))
+		{
+			unsigned long nCenter = (unsigned long) (target.nHeight / 2) *
+						(unsigned long) target.nPitch +
+						(unsigned long) (target.nWidth / 2) *
+						(unsigned long) (target.nDepth / 8);
+			unsigned long nFb0 = 0, nFbCenter = 0;
+			if (target.nDepth == 16)
+			{
+				nFb0 = ((const u16 *) target.pBuffer)[0];
+				nFbCenter = *(const u16 *) ((const unsigned char *) target.pBuffer + nCenter);
+			}
+			else
+			{
+				nFb0 = ((const u32 *) target.pBuffer)[0];
+				nFbCenter = *(const u32 *) ((const unsigned char *) target.pBuffer + nCenter);
+			}
+			char sPixels[96];
+			snprintf (sPixels, sizeof sPixels, " fbpx=%08lX/%08lX", nFb0, nFbCenter);
+			strncat (sBuf, sPixels, sizeof sBuf - strlen (sBuf) - 1);
+		}
+		CtrlReply (sBuf);
+	}
+	else if (ctrl_streqi (pCmd, "PEEK"))
+	{
+		if (m_pMachine == 0 || pArg == 0)
+		{
+			CtrlReply ("-ERR PEEK <hex address>");
+			return;
+		}
+		unsigned nAddress = (unsigned) strtoul (pArg, 0, 16);
+		unsigned nValue = m_pMachine->bus.read_mem (m_pMachine->bus.ref,
+							 (UInt16) nAddress);
+		char sBuf[48];
+		snprintf (sBuf, sizeof sBuf, "+PEEK %04X=%02X", nAddress & 0xFFFF,
+			  nValue & 0xFF);
+		CtrlReply (sBuf);
+	}
 	else if (ctrl_streqi (pCmd, "UI") || ctrl_streqi (pCmd, "SHOT") || ctrl_streqi (pCmd, "MENU"))
 	{
 		int nKey = -1;
@@ -1899,7 +1967,7 @@ void CKernel::HandleControlLine (const char *pLine)
 	}
 	else if (ctrl_streqi (pCmd, "HELP"))
 	{
-		CtrlReply ("+PING STATUS KEY HOLD RELEASE TYPE ROM UI SHOT MENU RESET PAUSE RESUME REBOOT HELP");
+		CtrlReply ("+PING STATUS VDP VIDEO PEEK KEY HOLD RELEASE TYPE ROM UI SHOT MENU RESET PAUSE RESUME REBOOT HELP");
 	}
 	else
 	{

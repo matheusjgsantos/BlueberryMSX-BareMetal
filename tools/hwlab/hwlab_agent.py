@@ -269,32 +269,47 @@ def cmd_control(args):
         die("cannot open control port (busy, missing, or not enumerated?): %s" % exc,
             port=args.port)
     try:
-        ser.reset_input_buffer()
-        ser.write(command.encode("utf-8") + b"\r\n")
-        ser.flush()
+        parts = command.split()
+        read_only = bool(parts) and parts[0].upper() in {
+            "PING", "STATUS", "VDP", "VIDEO", "PEEK", "HELP"
+        }
+        attempts = 3 if read_only else 1
+        line = ""
         response = b""
-        line = b""
-        deadline = time.monotonic() + args.timeout
-        while time.monotonic() < deadline:
-            chunk = ser.read(256)
-            if chunk:
-                response += chunk
-                while b"\n" in response:
-                    candidate, response = response.split(b"\n", 1)
-                    candidate = candidate.rstrip(b"\r")
-                    # Boot logs share the UART with the control protocol;
-                    # command replies are the lines beginning with + or -ERR.
-                    if candidate.startswith(b"+") or candidate.startswith(b"-ERR"):
-                        line = candidate.decode("utf-8", "replace")
+        for attempt in range(1, attempts + 1):
+            ser.reset_input_buffer()
+            ser.write(command.encode("utf-8") + b"\r\n")
+            ser.flush()
+            response = b""
+            line = b""
+            deadline = time.monotonic() + args.timeout
+            while time.monotonic() < deadline:
+                chunk = ser.read(256)
+                if chunk:
+                    response += chunk
+                    while b"\n" in response:
+                        candidate, response = response.split(b"\n", 1)
+                        candidate = candidate.rstrip(b"\r")
+                        # Boot logs share the UART with the control protocol;
+                        # command replies are the lines beginning with + or -ERR.
+                        if candidate.startswith(b"+") or candidate.startswith(b"-ERR") \
+                               or candidate.startswith(b"VIDEO:"):
+                            line = candidate.decode("utf-8", "replace")
+                            break
+                    if line:
                         break
-                if line:
-                    break
+            if line or attempt == attempts:
+                break
+            # A read-only command is safe to repeat after a lost reply. Never
+            # retry ROM/key/UI/reset actions: the first copy may have run even
+            # though its response was lost.
+            time.sleep(0.1)
         if not line:
             die("no protocol response before timeout", port=args.port,
-                command=command, timeout_s=args.timeout,
+                command=command, timeout_s=args.timeout, attempts=attempts,
                 received=response.decode("utf-8", "replace")[-200:])
         emit({"ok": not line.startswith("-ERR"), "port": args.port,
-              "command": command, "response": line})
+              "command": command, "response": line, "attempts": attempt})
     finally:
         ser.close()
 

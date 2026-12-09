@@ -736,6 +736,7 @@ void msx_destroy(MSX_Machine *machine) {
         else psg_destroy((PSG*)machine->sound);
     }
     free(machine->coleco_memory);
+    free(machine->ppi);
     free(machine);
     printf("MSX Machine destroyed\n");
 }
