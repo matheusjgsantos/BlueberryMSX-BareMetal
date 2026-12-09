@@ -416,21 +416,25 @@ static unsigned command_byte_width(const V9938 *v, unsigned mode)
 	unsigned ppb = command_pixels_per_byte(mode);
 	unsigned lineWidth = mode_width(mode);
 	unsigned widthPixels = v->reg[40] | ((unsigned)(v->reg[41] & 3) << 8);
-	if (!widthPixels) widthPixels = lineWidth;
 	unsigned width = widthPixels / ppb;
-	if (!width) width = 1;
 	unsigned dx = command_x(v, 36, 37);
 	unsigned sx = command_x(v, 32, 33);
-	unsigned xbyte = dx / ppb;
 	unsigned lineBytes = lineWidth / ppb;
+	unsigned xbyte = dx / ppb;
+	unsigned sxbyte = sx / ppb;
+	/* NX is in pixels; blueMSX/openMSX divide it by the number of pixels
+	 * per byte and treat a zero result as a full line of bytes. */
+	if (!width) width = lineBytes;
 	if ((v->reg[46] & 0xF0) == 0xD0)
 	{
-		unsigned sxbyte = sx / ppb;
-		unsigned edge = (v->reg[45] & 0x04)
+		unsigned edge;
+		if (xbyte >= lineBytes || sxbyte >= lineBytes) return 1;
+		edge = (v->reg[45] & 0x04)
 			? (xbyte < sxbyte ? xbyte : sxbyte) + 1
 			: lineBytes - (xbyte > sxbyte ? xbyte : sxbyte);
 		return width < edge ? width : edge;
 	}
+	if (xbyte >= lineBytes) return 1;
 	if (v->reg[45] & 0x04)
 		return width < xbyte + 1 ? width : xbyte + 1;
 	return width < lineBytes - xbyte ? width : lineBytes - xbyte;
@@ -887,9 +891,7 @@ static void command_start(V9938 *v, uint8_t command)
 	if (op == 0xA0) /* LMCM: VRAM -> CPU, one pixel per R#44 read */
 	{
 		unsigned nx = command_pixel_width(v, sx, sx, op);
-		unsigned ny = (unsigned)(v->reg[42] |
-					 ((unsigned)(v->reg[43] & 3) << 8));
-		if (!ny) ny = 1024;
+		unsigned ny = command_pixel_height(v, sy, sy, op);
 		v->transferCommand = (uint8_t)op;
 		v->transferOp = (uint8_t)(command & 0x0F);
 		v->transferMode = (uint8_t)mode;

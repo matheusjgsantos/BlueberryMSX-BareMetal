@@ -239,8 +239,15 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       Host-tested in SCREEN 5; extent/clip edges and SCREEN 7/8 still untested.
 - [x] SRCH EQ polarity, boundary/BD handling, result in S#8/S#9 (not R#32/33).
       Host-tested; S#8/S#9 backed by `status[8]`/`status[9]`.
-- [ ] POINT/PSET/LMMV/LMMM/LMMC/HMMV/HMMM/YMMM/HMMC across SCREEN 5-8,
-      all logical operations, zero extents, clipping, overlap and argument bits.
+- [x] POINT/PSET/LMMV/LMMM/LMMC/HMMV/HMMM/YMMM/HMMC across SCREEN 5-8,
+      all logical operations, zero extents, clipping, overlap and argument
+      bits. `host-test/vdp_command_test.c` covers PSET/POINT, LMMV logical
+      operations 0-15 and transparent colour zero, LMMM overlap direction
+      (DIX/DIY), HMMV/HMMM/YMMM, LMMC/HMMC and LMCM DIY clipping in all four
+      bitmap modes, plus zero/small NX and NX/DX edge cases. Byte-command
+      extents now match the reference: NX/PPB == 0 means a full line, and an
+      out-of-range DX/SX processes one element instead of underflowing.
+      Host-tested; hardware verification pending.
 - [ ] Completion-register updates, CL/R#44/S#7 consistency and abort behavior.
 - [ ] Incremental time-driven execution with CE/TR/backpressure, display and
       sprite contention; delaying CE after instantaneous writes is insufficient.
@@ -288,9 +295,11 @@ make -C src/app RASPPI=3
 sprite alignment, planar tables and CPU uploads/readback, table-window masks,
 CC grouping/leading CC/transparent priority, IC/CC collisions and ninth-sprite
 status, 16x16 quadrants, EC/magnification, and latch cancellation. The raster
-suite checks VBlank carry and page/scroll splits. Add boundary and negative
-cases for every new device behavior; a test preserving an old incorrect
-assumption is not a reference oracle.
+suite checks VBlank carry and page/scroll splits; `vdp_command_test.c` covers
+the command engine across SCREEN 5-8, logical operations, zero extents,
+clipping, overlap and argument bits. Add boundary and negative cases for every
+new device behavior; a test preserving an old incorrect assumption is not a
+reference oracle.
 
 For game validation, capture matching state and inspect real gameplay. Compare
 physical VRAM/palette/registers first, then reference rendering of those same
@@ -303,6 +312,24 @@ results separate in reports.
 ## Verification record
 
 ### 2026-12-09
+
+- Command engine coverage: new `host-test/vdp_command_test.c` (added to
+  `run_v9938_test.sh`) exercises PSET/POINT in SCREEN 5-8, LMMV with all 16
+  logical operations (including transparent colour zero and dummy ops),
+  LMMM forward/overlap copies with DIX/DIY, HMMV/HMMM/YMMM in all four
+  bitmap modes, LMMC/HMMC CPU transfers, and LMCM DIY clipping. It also
+  covers zero NX/NY (full line/1024 rows), NX < pixels-per-byte (full line),
+  DIX/DIY edge clipping and out-of-range DX/SX (one element). Two extent
+  bugs were fixed in `src/chips/vdp/v9938.c`: `command_byte_width` now
+  divides NX by pixels-per-byte and treats a zero result as a full line
+  (blueMSX `kNX/PPB`, openMSX `clipNX_1_byte`), and returns one byte for
+  out-of-range DX/SX instead of unsigned underflow; LMCM now uses
+  `command_pixel_height` so DIY clips the source extent. `bash
+  host-test/run_v9938_test.sh` (normal + ASan/UBSan),
+  `run_vdp_test_rom_test.sh` (normal + ASan/UBSan), MSX1/MSX2 boot, Coleco,
+  framebuffer blit, Circle FAT path and frame pacer tests pass. Pi 3
+  `make -C src/app RASPPI=3` passes (`msx.img` 587,880 bytes,
+  `_end=0x001aeca0 <= 0x208000`). Hardware verification pending.
 
 - NTSC/PAL timing and beam status: added `V9938_PAL_LINES` 313 and
   `V9938_MAX_FRAME_LINES`, `V9938.palTiming` latched at frame start from
