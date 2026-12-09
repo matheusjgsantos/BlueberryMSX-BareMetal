@@ -185,18 +185,25 @@ static void line_state_current(const V9938 *v, V9938_LineState *ls)
 
 /* A display register changed while the current raster line is being scanned:
  * the new value applies to this line and every line after it in the frame.
- * Writes during vertical blanking are already in v->reg and are picked up by
- * the next v9938_frame_start(); they must not overwrite the frame whose
- * active-area split history is about to be rendered. */
+ * Frame time zero is the END of the active display. A write in the following
+ * vertical-blanking interval applies to the top of the next active display,
+ * which follows the raster wrap in this same CPU frame: those writes populate
+ * the active-line state that is about to be scanned. This is what lets a
+ * VBlank handler select a HUD page before the next line interrupt selects the
+ * playfield page. */
 static void line_state_record(V9938 *v)
 {
     V9938_LineState ls;
+    unsigned first;
     if (!v->lineStateValid) return;
     line_state_current(v, &ls);
+    first = v->currentLine < V9938_FRAME_LINES ? v->currentLine : 0;
+
     unsigned activeEnd = display_line_zero(v) +
                          ((v->reg[9] & 0x80) ? 212u : 192u);
-    if (v->currentLine >= activeEnd) return;
-    for (unsigned i = v->currentLine; i < V9938_FRAME_LINES; i++)
+    if (v->currentLine >= activeEnd)
+        first = 0;
+    for (unsigned i = first; i < V9938_FRAME_LINES; i++)
         v->lineState[i] = ls;
 }
 

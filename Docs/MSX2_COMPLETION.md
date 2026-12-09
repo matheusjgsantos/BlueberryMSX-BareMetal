@@ -282,13 +282,14 @@ results separate in reports.
   with the V9938 programmable palette. `v9938_display_width()` uses the widest
   mode present in the frame, and 256-dot lines inside a 512-dot frame keep
   their native dots with backdrop fill (no stretching).
-- VBlank writes now affect the next frame through the normal register state;
-  they no longer overwrite the split history of the frame about to be
-  rendered. `v9938_render()` marks the line history consumed, so direct
-  write/render callers fall back to a single current-register snapshot until
-  the next `v9938_frame_start()`. The Aleste and sprite-blanking regressions
-  were updated to model the frame boundary explicitly rather than relying on
-  the old carry side effect.
+- VBlank handling keeps the hardware frame alignment: frame time zero is the
+  end of active display, so VBlank writes populate the active-line state that
+  is about to be scanned in the same CPU frame. Mid-frame writes still replace
+  only their suffix. `v9938_render()` marks the line history consumed, so
+  direct write/render callers fall back to a single current-register snapshot
+  until the next `v9938_frame_start()`. The Aleste and sprite-blanking
+  regressions model the frame boundary explicitly, and the test ROM clears a
+  stale VBlank flag before polling for the next one.
 - New host regressions in `host-test/vdp_raster_split_test.c`:
   `test_legacy_raster_register_split` (SCREEN 1 name-table split),
   `test_midframe_mode_split` (SCREEN 1 -> SCREEN 5 at active row 32), and
@@ -297,7 +298,7 @@ results separate in reports.
   MSX1/MSX2 600-frame boot, Coleco profile and framebuffer blit suites pass.
   Pi 3 `make -C src/app RASPPI=3` passes (`msx.img` 586,408 bytes,
   `_end=0x001ae6e0 <= 0x208000`, SHA-256
-  `27d16961c8362a7b45f7ba0e5faabbf5fa9d9a6b7c2be65f2b64838a43fd70a7`).
+  `e5d2aeb70a1764e3ba6af041981047d9de8b9603aebb4cd0619c7927bbab95dd`).
 - UART/HDMI development loop hardware-verified on the Waveshare CM3+:
   `msxbus=off`, `log=uart`, CP2102 carries logs and the line protocol. `PING`,
   `STATUS`, `KEY`, `HOLD`, `RELEASE`, `TYPE`, `ROM`, `UI`, `SHOT`, `PAUSE`,
