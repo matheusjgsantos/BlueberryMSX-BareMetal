@@ -229,6 +229,10 @@ void v9938_frame_start(V9938 *v)
 {
     V9938_LineState ls;
     if (!v) return;
+    /* S#2 bit 1 (EO) is the even/odd field flag. It toggles at every frame
+     * start (openMSX VDP::frameStart / blueMSX vdpStatus[2] ^= 0x02), so
+     * software can use it to detect the field and interlace page. */
+    v->status[2] ^= 0x02;
     line_state_current(v, &ls);
     for (unsigned i = 0; i < V9938_FRAME_LINES; i++) v->lineState[i] = ls;
     v->currentLine = (uint16_t)((display_line_zero(v) +
@@ -332,6 +336,10 @@ static uint8_t display_pixel_get(const V9938 *v, const V9938_LineState *ls,
      * as R#2=$1F. */
     base &= ~0x7FFFu;
     if (ls->r25 & 1) base &= ~0x8000u;
+    /* R#9 bit 2 enables even/odd page alternation (blueMSX vdpIsOddPage,
+     * openMSX getEvenOddMask): the even field forces page 0 and the odd
+     * field uses the page selected by R#2 bit 5. R#25 bit 0 still wins. */
+    if ((ls->r9 & 0x04) && !(v->status[2] & 0x02)) base &= ~0x8000u;
     unsigned address = (base | pixel_addr(m, x, line)) & 0x1FFFF;
     return (uint8_t)((v->vram[address] >> shift) & mode_mask(m));
 }
@@ -1549,6 +1557,21 @@ void v9938_gen_sync_irq(V9938 *v)
 int v9938_irq_pending(const V9938 *v)
 {
     return v && v->irq;
+}
+
+/* R#9 bit 3 is the interlace enable (fixed at frame start in the
+ * reference). R#9 bit 2 is the even/odd page-alternation enable. */
+int v9938_interlaced(const V9938 *v)
+{
+    return v && (v->reg[9] & 0x08);
+}
+
+/* S#2 bit 1 (EO): true while the odd field is being scanned. It toggles at
+ * every v9938_frame_start() and is also the field indicator for host
+ * presentation/deinterlacing. */
+int v9938_field_odd(const V9938 *v)
+{
+    return v && (v->status[2] & 0x02);
 }
 
 static unsigned line_state_width(const V9938_LineState *ls)

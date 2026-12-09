@@ -212,7 +212,17 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       which the active-area-only renderer does not model. TEXT1/TEXT2
       retain their 8-dot borders. Host-tested; hardware verification
       pending.
-- [ ] R#9 interlace and even/odd page selection, field status and output.
+- [x] R#9 interlace and even/odd page selection, field status and output.
+      S#2 bit 1 (EO) toggles on every `v9938_frame_start()` (openMSX
+      `VDP::frameStart` / blueMSX `vdpStatus[2] ^= 0x02`); R#9 bit 2
+      alternates bitmap pages (even field forces page 0, odd field uses the
+      R#2 bit 5 page, with R#25 bit 0 still forcing page 0); R#9 bit 3 is the
+      interlace enable. `v9938_interlaced()` and `v9938_field_odd()` expose
+      the field/interlace state for host presentation/deinterlacing. The
+      renderer outputs the current field's 192/212 active rows; the
+      odd-field half-line offset and two-field composition are presentation
+      concerns outside the VDP renderer. Host-tested; hardware verification
+      pending.
 - [ ] NTSC/PAL frame timing/pacing and beam/status consistency.
 
 ### Commands and status
@@ -285,6 +295,25 @@ results separate in reports.
 ## Verification record
 
 ### 2026-12-09
+
+- R#9 interlace/even-odd: `v9938_frame_start()` now toggles S#2 bit 1 (EO)
+  on every frame boundary (openMSX `VDP::frameStart`, blueMSX
+  `vdpStatus[2] ^= 0x02`), preserving all other S#2 bits. Bitmap scanout in
+  `display_pixel_get` applies R#9 bit 2: even field (EO=0) clears the page
+  bit, odd field keeps R#2 bit 5; R#25 bit 0 still forces page 0. This
+  matches blueMSX `vdpIsOddPage` and openMSX `getEvenOddMask` for the
+  active-area renderer. New API `v9938_interlaced()` (R#9 bit 3) and
+  `v9938_field_odd()` (S#2 bit 1) expose field state for host presentation;
+  the renderer still emits the current field's 192/212 rows, and the
+  half-line offset/deinterlacing is outside the VDP. New regressions in
+  `host-test/vdp_raster_split_test.c`: `test_interlace_field_toggle` and
+  `test_even_odd_page_selection` (R#2 page selection, even/odd alternation,
+  interlace bit independence, R#25 override, R#2 page 0). `bash
+  host-test/run_v9938_test.sh` (normal + ASan/UBSan),
+  `run_vdp_test_rom_test.sh` (normal + ASan/UBSan), MSX1/MSX2 boot, Coleco,
+  framebuffer blit and Circle FAT path suites pass. Pi 3
+  `make -C src/app RASPPI=3` passes (`msx.img` 587,112 bytes,
+  `_end=0x001ae9a0 <= 0x208000`). Hardware verification pending.
 
 - Legacy vertical scroll and table masks: the TMS9918 adapter now applies
   R#23 to GRAPHIC1/2 and MULTICOLOR with an 8-bit line counter

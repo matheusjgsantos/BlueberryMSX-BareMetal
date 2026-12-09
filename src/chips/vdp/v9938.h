@@ -158,6 +158,9 @@ uint8_t v9938_read_port(V9938 *vdp, unsigned port);
 void v9938_write_port(V9938 *vdp, unsigned port, uint8_t data);
 void v9938_gen_sync_irq(V9938 *vdp);
 int v9938_irq_pending(const V9938 *vdp);
+/* R#9 bit 3 interlace enable and S#2 bit 1 even/odd field status. */
+int v9938_interlaced(const V9938 *vdp);
+int v9938_field_odd(const V9938 *vdp);
 
 /* Announce the start of a scanned frame: the per-raster-line display state is
  * seeded from the current registers and subsequent register writes are

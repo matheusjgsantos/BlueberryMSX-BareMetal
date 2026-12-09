@@ -919,6 +919,106 @@ static void test_r18_vertical_set_adjust(void)
     v9938_destroy(v);
 }
 
+static void set_screen5_page(V9938 *vdp, uint8_t r2, uint8_t r9)
+{
+    write_register(vdp, 0, 0x06);
+    write_register(vdp, 1, 0x62);
+    write_register(vdp, 8, 0x02);  /* sprites disabled */
+    write_register(vdp, 2, r2);
+    write_register(vdp, 9, r9);
+    write_register(vdp, 18, 0x00);
+    write_register(vdp, 23, 0x00);
+    write_register(vdp, 25, 0x00);
+}
+
+/* S#2 bit 1 (EO) is the even/odd field flag: it toggles on every frame
+ * start and is independent of the R#9 interlace enable. R#9 bit 3 is the
+ * interlace enable query. */
+static void test_interlace_field_toggle(void)
+{
+    V9938 *v = v9938_create();
+    assert(v);
+    assert(!v9938_field_odd(v));
+    v9938_frame_start(v);
+    assert(v9938_field_odd(v));
+    v9938_frame_start(v);
+    assert(!v9938_field_odd(v));
+
+    /* Only EO toggles; the other status bits are preserved. */
+    v->status[2] |= 0x21;
+    uint8_t before = v->status[2];
+    v9938_frame_start(v);
+    assert((v->status[2] & 0x21) == (before & 0x21));
+
+    assert(!v9938_interlaced(v));
+    write_register(v, 9, 0x08);
+    assert(v9938_interlaced(v));
+    v9938_destroy(v);
+}
+
+/* R#9 bit 2 enables even/odd page alternation in bitmap modes: the even
+ * field forces page 0 and the odd field uses the R#2 bit 5 page (blueMSX
+ * vdpIsOddPage / openMSX getEvenOddMask). R#25 bit 0 still forces page 0. */
+static void test_even_odd_page_selection(void)
+{
+    V9938 *v = v9938_create();
+    assert(v);
+    set_screen5_page(v, 0x20, 0x80); /* R#2 page 1, even/odd disabled */
+    memset(v->vram, 0, sizeof v->vram);
+    for (unsigned y = 0; y < 212; y++) {
+        for (unsigned x = 0; x < 128; x++) {
+            v->vram[0x0000 + y * 128 + x] = 0x11; /* page 0: colour 1 */
+            v->vram[0x8000 + y * 128 + x] = 0x22; /* page 1: colour 2 */
+        }
+    }
+    write_palette(v, 1, 0, 7, 0); /* green */
+    write_palette(v, 2, 7, 0, 0); /* red */
+
+    /* R#9 bit 2 clear: R#2 bit 5 selects the page in both fields. */
+    v9938_frame_start(v); /* odd field */
+    render(v, s_a);
+    assert(s_a[0] == 0xFF0000u);
+    v9938_frame_start(v); /* even field */
+    render(v, s_b);
+    assert(s_b[0] == 0xFF0000u);
+
+    /* R#9 bit 2 set: even field forces page 0, odd field uses page 1. */
+    write_register(v, 9, 0x84);
+    v9938_frame_start(v); /* odd */
+    render(v, s_a);
+    assert(s_a[0] == 0xFF0000u);
+    v9938_frame_start(v); /* even */
+    render(v, s_b);
+    assert(s_b[0] == 0x00FF00u);
+
+    /* The interlace bit does not change the page rule. */
+    write_register(v, 9, 0x8C);
+    v9938_frame_start(v); /* odd */
+    render(v, s_a);
+    assert(s_a[0] == 0xFF0000u);
+    v9938_frame_start(v); /* even */
+    render(v, s_b);
+    assert(s_b[0] == 0x00FF00u);
+
+    /* R#25 bit 0 forces page 0 even in the odd field. */
+    write_register(v, 9, 0x84);
+    write_register(v, 25, 0x01);
+    v9938_frame_start(v); /* odd */
+    render(v, s_a);
+    assert(s_a[0] == 0x00FF00u);
+
+    /* R#2 page 0: the odd field has no page-1 base to select. */
+    write_register(v, 25, 0x00);
+    write_register(v, 2, 0x00);
+    v9938_frame_start(v); /* even */
+    render(v, s_b);
+    assert(s_b[0] == 0x00FF00u);
+    v9938_frame_start(v); /* odd */
+    render(v, s_b);
+    assert(s_b[0] == 0x00FF00u);
+    v9938_destroy(v);
+}
+
 int main(void)
 {
     V9938 *vdp = v9938_create();
@@ -946,6 +1046,8 @@ int main(void)
     test_multicolor_vertical_scroll();
     test_graphic3_vertical_scroll();
     test_r18_vertical_set_adjust();
+    test_interlace_field_toggle();
+    test_even_odd_page_selection();
 
     printf("vdp_raster_split_test: all checks passed\n");
     return 0;
