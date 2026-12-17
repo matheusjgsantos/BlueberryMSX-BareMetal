@@ -272,7 +272,10 @@ void v9938_frame_start(V9938 *v)
                       ((v->reg[9] & 0x80) ? 212u : 192u)) %
                       frameLines);
     v->lineStateValid = 1;
-    v->commandLastElapsed = 0;
+    /* Keep the command clock phase across the frame wrap.  A CPU transfer
+     * write can land just before the frame boundary; resetting this here
+     * drops the remaining ticks and the next write overwrites that byte
+     * (visible as a one-byte-per-frame slant in C-BIOS's HMMC logo). */
 
     /* TEXT2 blink runs on the frame clock: R#13's high nibble is the ON period
      * in ten-frame units and the low nibble the OFF period. */
@@ -652,9 +655,8 @@ static void sync_d0_command_busy(V9938 *v)
 /* Approximate VDP command throughput from the reference timing table. The
  * index is the R#8 sprite-disable bit (0x02) plus 1 while the display is
  * active, so sprite/display contention changes each command unit's cost. */
-static unsigned hmmm_timing_per_byte(const V9938 *v)
+static unsigned command_timing_index(const V9938 *v)
 {
-	static const uint8_t timing[4] = { 92, 136, 92, 97 };
 	unsigned frameLines = v9938_frame_lines(v);
 	unsigned mode = v->reg[8] & 0x02;
 	unsigned displayHeight = (v->reg[9] & 0x80) ? 212u : 192u;
@@ -663,7 +665,20 @@ static unsigned hmmm_timing_per_byte(const V9938 *v)
 			frameLines;
 	if ((v->reg[1] & 0x40) && line < displayHeight)
 		mode |= 1;
-	return timing[mode];
+	return mode;
+}
+
+static unsigned hmmm_timing_per_byte(const V9938 *v)
+{
+	static const uint8_t timing[4] = { 92, 136, 92, 97 };
+	return timing[command_timing_index(v)];
+}
+
+/* HMMC/HMMV use the reference hmmv_timing table, which is faster than HMMM. */
+static unsigned hmmv_timing_per_byte(const V9938 *v)
+{
+	static const uint8_t timing[4] = { 49, 65, 49, 62 };
+	return timing[command_timing_index(v)];
 }
 
 /* Master ticks per command unit. Byte commands move one packed byte; pixel
@@ -1166,11 +1181,15 @@ static void command_advance(V9938 *v, uint32_t elapsed_ticks)
 	v->commandBudget += elapsed_ticks;
 	if (v->transferActive)
 	{
-		/* CPU transfer commands wait for the beam, then raise TR. */
+		/* CPU transfer commands wait for the beam, then raise TR. HMMC
+		 * uses the faster hmmv timing from the reference engine; using the
+		 * HMMM table here makes C-BIOS's streamed logo lose bytes. */
 		if (v->status[2] & 0x80)
 			return;
 		unsigned byteUnit = v->transferCommand == 0xF0;
-		unsigned ticks = command_unit_ticks(v, byteUnit);
+		unsigned ticks = byteUnit
+			? hmmv_timing_per_byte(v)
+			: command_unit_ticks(v, 0);
 		if (v->commandBudget < ticks)
 			return;
 		v->commandBudget -= ticks;
@@ -2026,16 +2045,23 @@ void v9938_write(V9938 *v, unsigned addr, uint8_t data)
 		}
 		if (addr == 44)
 		{
-			/* Writing CL clears TR while idle (blueMSX vdpCmdWrite
-			 * case 0x0C; openMSX clears it when no command is active).
-			 * During a transfer the engine raises TR again for each
-			 * datum, including the final one. */
+			/* Writing CL clears TR (blueMSX vdpCmdWrite case 0x0C).
+			 * In machine-timed mode the command engine consumes the
+			 * latched CL later; the CPU must be able to stream writes
+			 * (C-BIOS does OTIR bursts without polling TR). Dropping
+			 * writes while TR is clear corrupts the MSX2 logo. */
 			if (!v->transferActive)
+			{
 				v->status[2] &= (uint8_t)~0x80;
-			if (v->transferActive)
-				command_color_write(v, data);
-			else
 				v->transferColorPending = 1;
+			}
+			else if (v->timingActive && v->transferCommand != 0xA0)
+			{
+				v->status[2] &= (uint8_t)~0x80;
+				v->transferColorPending = 1;
+			}
+			else
+				command_color_write(v, data);
 		}
 		if (addr == 46)
 		{

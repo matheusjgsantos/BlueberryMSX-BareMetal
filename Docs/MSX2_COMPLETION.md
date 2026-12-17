@@ -189,12 +189,15 @@ The command engine now also has a machine-timed incremental path. When the MSX
 machine enables VDP timing, commands start with CE set and advance a budgeted
 number of bytes/pixels per emulated master tick from `v9938_set_frame_time`;
 the budget model uses the display/sprite timing table, so active display and
-sprites slow command progress. CPU->VDP (LMMC/HMMC) and VRAM->CPU (LMCM)
-transfers wait for TR before each datum, and CMD=0 aborts an active command.
+sprites slow command progress. CPU->VDP (LMMC/HMMC) writes latch CL and
+clear TR; the command engine consumes the latched byte on its command clock,
+so software may stream OTIR writes without polling TR. VRAM->CPU (LMCM)
+uses the TR fetch/read handshake, and CMD=0 aborts an active command.
 Direct `v9938_create()` users keep the immediate semantics used by the device
 unit tests. `host-test/vdp_incremental_command_test.c` covers HMMM,
-HMMC/LMCM backpressure, POINT/PSET/SRCH/LINE, LMMV/LMMM, HMMV/YMMM, abort
-and sprite/display contention.
+HMMC/LMCM backpressure, C-BIOS-sized HMMC streaming across frame wraps,
+POINT/PSET/SRCH/LINE, LMMV/LMMM, HMMV/YMMM, abort and sprite/display
+contention.
 
 ## Mandatory release blockers
 
@@ -282,9 +285,10 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       sprite contention; delaying CE after instantaneous writes is insufficient.
       The MSX machine enables a timing mode in the V9938: command start sets CE
       and queues work, and `v9938_set_frame_time()` advances a master-tick
-      budget. Byte commands use the VDP timing table (92/136/92/97 cycles per
-      byte) with sprite/display contention, pixel commands scale by
-      pixels-per-byte, CPU transfers wait for TR, and CMD=0 aborts.
+      budget. Byte commands use the reference VDP timing tables (HMMM
+      92/136/92/97, HMMC/HMMV 49/65/49/62 cycles per byte) with
+      sprite/display contention, pixel commands scale by pixels-per-byte,
+      CPU transfers latch CL/clear TR, and CMD=0 aborts.
       `host-test/vdp_incremental_command_test.c` covers HMMM, HMMC/LMCM
       backpressure, POINT/PSET/SRCH/LINE, LMMV/LMMM, HMMV/YMMM and abort;
       direct `v9938_create()` tests keep immediate semantics. Hardware
@@ -299,6 +303,14 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       `20261217T030334Z-hw-vdp-cmd-cpu-640/`. The HMMM CE polling count
       is `0x019E` (414) on both host and hardware, so the timed engine's
       duration is hardware-verified in addition to the opcode result paths.
+      A follow-up C-BIOS logo fix uses the fast HMMC/HMMV timing table and
+      preserves the command clock across frame wraps; CPU R#44 writes now
+      latch CL instead of being dropped while TR is clear. The full 10,880-byte
+      C-BIOS logo stream is covered in `vdp_incremental_command_test.c`.
+      Hardware-confirmed on 2026-12-17 with Pi 3 image SHA-256
+      `5322b631c291e7bd928d4667b2e0676e57d356c47b2c702a475c4ba018d96768`:
+      the C-BIOS MSX2 logo is no longer garbled or slanted, while Space
+      Manbow remains correct in the same SCREEN 5 mode.
 - [x] S#0 F latch independent of IE0; enable changes recompute interrupt line.
       F now latches even with IE0 off, and writes to R#0/R#1 recompute the
       shared INT line from F/IE0 and the line latch/IE1. Host-tested;

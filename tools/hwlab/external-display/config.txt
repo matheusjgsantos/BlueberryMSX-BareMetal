@@ -1,0 +1,30 @@
+# External HDMI monitor configuration (widely compatible).
+# Uses 720p CEA output for monitor compatibility, with a 640x480 framebuffer
+# so the VDP 4:3 letterbox blit stays cheap and the GPU scales to 720p.
+# Use this instead of tools/hwlab/uart-dev when the display garbles 640x480.
+
+[pi02]
+kernel=msx-pi3.img
+
+[pi3]
+kernel=msx-pi3.img
+
+[pi4]
+kernel=msx-pi4.img
+armstub=armstub7-rpi4.bin
+max_framebuffers=2
+
+[cm4]
+kernel=msx-pi4.img
+otg_mode=1
+
+[all]
+arm_64bit=0
+initial_turbo=1
+hdmi_force_hotplug=1
+disable_splash=1
+hdmi_group=1
+hdmi_mode=4
+hdmi_drive=2
+config_hdmi_boost=4
+disable_overscan=1

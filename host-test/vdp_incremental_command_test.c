@@ -84,30 +84,83 @@ static void test_hmmm_is_incremental(void)
 static void test_hmmc_tr_backpressure(void)
 {
     V9938 *v = make_vdp();
+    unsigned t = 1000;
     reg(v, 17, 0x80 | 44); /* indirect R#44, no auto-increment */
     set_cmd(v, 0, 0, 0, 0, 4, 1, 0, 0);
     v->transferColorPending = 0;
     cmd(v, 0xF0); /* HMMC, two packed bytes */
 
     CHECK(!(v->status[2] & 0x80), "HMMC starts with TR clear");
-    v9938_set_frame_time(v, 1000, 357954);
+    v9938_set_frame_time(v, t, 357954);
     CHECK(v->status[2] & 0x80, "HMMC raises TR after a time slice");
 
+    /* R#44 writes latch CL and clear TR immediately. The command engine
+     * consumes the latched byte on a later command-clock advance. */
     v9938_write(v, 0x9B, 0x11);
-    CHECK(v->vram[0] == 0x11, "first HMMC byte consumed");
-    CHECK(!(v->status[2] & 0x80), "TR clears after a consumed byte");
+    CHECK(!(v->status[2] & 0x80), "R#44 write clears TR");
+    CHECK(v->vram[0] == 0x00, "HMMC byte waits for command clock");
+    t += 100;
+    v9938_set_frame_time(v, t, 357954);
+    CHECK(v->vram[0] == 0x11, "latched HMMC byte consumed");
+    CHECK(!(v->status[2] & 0x80), "TR clears after consumed byte");
 
-    /* A write while TR is clear must not be consumed. */
-    v9938_write(v, 0x9B, 0x22);
-    CHECK(v->vram[1] == 0x00, "premature HMMC byte is not consumed");
-
-    v9938_set_frame_time(v, 1000 + 1000, 357954);
+    v9938_set_frame_time(v, t + 100, 357954);
     CHECK(v->status[2] & 0x80, "HMMC re-raises TR");
-    v9938_write(v, 0x9B, 0x33);
-    CHECK(v->vram[1] == 0x33, "second HMMC byte consumed after TR wait");
+
+    /* Writes are not dropped while TR is clear; the last latched CL is
+     * consumed by the engine when its command clock arrives. */
+    v9938_write(v, 0x9B, 0x22);
+    CHECK(!(v->status[2] & 0x80), "second R#44 write clears TR");
+    t += 200;
+    v9938_set_frame_time(v, t, 357954);
+    CHECK(v->vram[1] == 0x22, "streamed HMMC byte consumed");
     CHECK(!(v->status[2] & 0x01), "HMMC clears CE after final byte");
     v9938_destroy(v);
     puts("PASS: HMMC TR backpressure");
+}
+
+static void test_hmmc_cbios_stream(void)
+{
+    /* C-BIOS draws its MSX2 logo with HMMC NX=256, NY=85 in SCREEN 5 and
+     * sends 255/256-byte OTIR bursts at the core's 23 T-state repeat interval. Every
+     * byte must survive in order; dropping writes while TR is clear leaves
+     * only every third byte and garbles the logo. */
+    enum { WIDTH_BYTES = 128, HEIGHT = 85, BYTES = WIDTH_BYTES * HEIGHT };
+    static uint8_t src[BYTES];
+    for (unsigned i = 0; i < BYTES; i++) src[i] = (uint8_t)(i * 7u + 3u);
+
+    V9938 *v = make_vdp();
+    reg(v, 17, 0x80 | 44);
+    set_cmd(v, 0, 0, 0, 31, 256, 85, 0, 0);
+    v->transferColorPending = 0;
+    cmd(v, 0xF0);
+    reg(v, 17, 0x80 | 44);
+
+    unsigned sent = 0, elapsed = 0, bursts = 0;
+    while (!(v->status[2] & 0x01) || sent < BYTES) {
+        if (!(v->status[2] & 0x01) && sent >= BYTES) break;
+        if (sent >= BYTES) break;
+        unsigned n = sent == 0 ? 255 : 256;
+        if (n > BYTES - sent) n = BYTES - sent;
+        for (unsigned j = 0; j < n; j++) {
+            v9938_write(v, 0x9B, src[sent++]);
+            elapsed += 23 * 6; /* OTIR repeat interval used by C-BIOS */
+            if (elapsed >= 357954) {
+                elapsed -= 357954;
+                v9938_frame_start(v);
+            }
+            v9938_set_frame_time(v, elapsed, 357954);
+        }
+        bursts++;
+        if (bursts > 64) break;
+    }
+    CHECK(sent == BYTES, "C-BIOS HMMC stream length");
+    CHECK(!(v->status[2] & 0x01), "C-BIOS HMMC completes");
+    for (unsigned i = 0; i < BYTES; i++)
+        CHECK(v->vram[31 * 128 + i] == src[i],
+              "C-BIOS HMMC byte order/content");
+    v9938_destroy(v);
+    puts("PASS: C-BIOS HMMC 255/256-byte stream");
 }
 
 static void test_lmcm_tr_backpressure(void)
@@ -303,6 +356,7 @@ int main(void)
 {
     test_hmmm_is_incremental();
     test_hmmc_tr_backpressure();
+    test_hmmc_cbios_stream();
     test_lmcm_tr_backpressure();
     test_contention_changes_progress();
     test_point_pset_timed();
