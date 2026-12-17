@@ -1,0 +1,7 @@
+{
+  "bytes": 5131540,
+  "device": "/dev/v4l/by-id/usb-MACROSILICON_HD31_video-video-index0",
+  "ok": true,
+  "out": "hwlab/runs/20261217T031318Z-hw-game-nemesis3-10s.mkv",
+  "seconds": 10.0
+}

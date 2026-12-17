@@ -1,0 +1,23 @@
+VDP_CMD_CPU.ROM hardware verification
+=====================================
+Date: 2026-12-17
+Board: Waveshare CM3+ / Pi 3 lab, work image SHA-256
+862836cfd12018c3b5e524530836130138c8574da7a917f59a4c15ef696b6228
+
+UART markers (after ROM VDP_CMD_CPU.ROM):
+  PEEK C100 = A5 (completion)
+  PEEK C220..C223 = 01 02 03 04 (LMMC -> LMCM readback)
+  PEEK C230..C237 = 01 02 03 04 05 06 07 08 (HMMC -> LMCM readback)
+
+Host reference:
+  sh host-test/run_vdp_hw_verification_test.sh
+  PASS: VDP_CMD_CPU LMMC/HMMC/LMCM with TR backpressure
+  host-render.ppm is the native 256x212 host render.
+
+Hardware capture:
+  tools/hwlab/hwlab shot --device /dev/video0 --size 640x480 --warmup 30
+  PNG: 20261217T030334Z-hw-vdp-cmd-cpu-640.png
+  Palette-label agreement after scaling the host render to 640x480:
+  98.06% overall and on non-background pixels.
+  The LMMC/HMMC rows and TR-driven readbacks match the host, exercising the
+  timed engine's CPU transfer backpressure on hardware.

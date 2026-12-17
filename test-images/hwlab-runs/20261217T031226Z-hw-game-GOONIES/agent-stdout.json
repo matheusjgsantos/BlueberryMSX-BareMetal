@@ -1,0 +1,8 @@
+{
+  "bytes": 61850,
+  "device": "/dev/video0",
+  "ok": true,
+  "out": "hwlab/runs/20261217T031226Z-hw-game-GOONIES.png",
+  "size": "640x480",
+  "warmup": 30
+}

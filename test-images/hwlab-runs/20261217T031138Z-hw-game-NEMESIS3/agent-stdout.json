@@ -1,0 +1,8 @@
+{
+  "bytes": 4556,
+  "device": "/dev/video0",
+  "ok": true,
+  "out": "hwlab/runs/20261217T031138Z-hw-game-NEMESIS3.png",
+  "size": "640x480",
+  "warmup": 30
+}

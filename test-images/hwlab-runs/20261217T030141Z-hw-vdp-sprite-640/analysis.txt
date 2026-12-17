@@ -1,0 +1,22 @@
+VDP_SPRITE.ROM hardware verification
+====================================
+Date: 2026-12-17
+Board: Waveshare CM3+ / Pi 3 lab, work image SHA-256
+862836cfd12018c3b5e524530836130138c8574da7a917f59a4c15ef696b6228
+
+UART markers (after ROM VDP_SPRITE.ROM):
+  PEEK C100 = A5 (completion)
+  PEEK C101 = E8 (F + 5S + C; ninth-sprite overflow and collision observed)
+
+Host reference:
+  sh host-test/run_vdp_hw_verification_test.sh
+  PASS: VDP_SPRITE mode-2 patterns, colours, collision and overflow
+  host-render.ppm is the native 256x212 host render.
+
+Hardware capture:
+  tools/hwlab/hwlab shot --device /dev/video0 --size 640x480 --warmup 30
+  PNG: 20261217T030141Z-hw-vdp-sprite-640.png
+  The hardware image shows the expected sprite row and colour bands.
+  Palette-label agreement after scaling the host render to 640x480:
+  99.47% overall, 99.51% on non-background pixels.
+  Differences are HD31/HDMI colour quantization and scaler edge noise.

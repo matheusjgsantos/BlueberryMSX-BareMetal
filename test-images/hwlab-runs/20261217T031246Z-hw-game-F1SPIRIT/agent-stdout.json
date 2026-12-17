@@ -1,0 +1,8 @@
+{
+  "bytes": 317147,
+  "device": "/dev/video0",
+  "ok": true,
+  "out": "hwlab/runs/20261217T031246Z-hw-game-F1SPIRIT.png",
+  "size": "640x480",
+  "warmup": 30
+}

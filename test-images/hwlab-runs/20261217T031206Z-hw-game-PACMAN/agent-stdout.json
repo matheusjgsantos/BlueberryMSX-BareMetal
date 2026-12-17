@@ -1,0 +1,8 @@
+{
+  "bytes": 83965,
+  "device": "/dev/video0",
+  "ok": true,
+  "out": "hwlab/runs/20261217T031206Z-hw-game-PACMAN.png",
+  "size": "640x480",
+  "warmup": 30
+}

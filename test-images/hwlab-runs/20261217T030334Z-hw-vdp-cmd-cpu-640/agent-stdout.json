@@ -1,0 +1,8 @@
+{
+  "bytes": 10184,
+  "device": "/dev/video0",
+  "ok": true,
+  "out": "hwlab/runs/20261217T030334Z-hw-vdp-cmd-cpu-640.png",
+  "size": "640x480",
+  "warmup": 30
+}

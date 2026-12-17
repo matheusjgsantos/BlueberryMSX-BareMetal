@@ -1,0 +1,8 @@
+{
+  "bytes": 73828,
+  "device": "/dev/video0",
+  "ok": true,
+  "out": "hwlab/runs/20261217T031115Z-hw-game-GRADIUS.png",
+  "size": "640x480",
+  "warmup": 30
+}

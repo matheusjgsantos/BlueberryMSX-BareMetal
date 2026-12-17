@@ -1,0 +1,27 @@
+VDP_CMD_BLIT.ROM hardware verification (timed opcodes)
+======================================================
+Date: 2026-12-17
+Board: Waveshare CM3+ / Pi 3 lab, work image SHA-256
+862836cfd12018c3b5e524530836130138c8574da7a917f59a4c15ef696b6228
+
+UART markers (after ROM VDP_CMD_BLIT.ROM):
+  PEEK C100 = A5 (completion)
+  PEEK C200 = 5E (SRCH border flag set)
+  PEEK C201 = 01, C202 = FE (SRCH result)
+  PEEK C203 = 02 (POINT result)
+  PEEK C204 = 9E, C205 = 01 (HMMM CE polling count 0x019E = 414)
+
+Host reference:
+  sh host-test/run_vdp_hw_verification_test.sh
+  PASS: VDP_CMD_BLIT LMMV/HMMV/LMMM/HMMM/YMMM/PSET/LINE/SRCH/POINT
+  The host timed engine produces the same HMMM CE polling count (414),
+  so the measured command duration matches on hardware.
+  host-render.ppm is the native 256x212 host render.
+
+Hardware capture:
+  tools/hwlab/hwlab shot --device /dev/video0 --size 640x480 --warmup 30
+  PNG: 20261217T030813Z-hw-vdp-cmd-blit-timing.png
+  Palette-label agreement after scaling the host render to 640x480:
+  94.35% overall, 94.31% on non-background pixels.
+  The residual is edge/scaler noise on the dense block pattern; markers,
+  sampled command regions and the CE timing count agree with the host.

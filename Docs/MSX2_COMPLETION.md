@@ -56,6 +56,11 @@ pitch=1280 depth=16 blit=1`). Evidence:
 fresh-boot transition capture `20261217T022152Z-cbios-logo-transition-640/`.
 A stable-SD A/B capture (`20261217T022556Z-stable-sd-logo-transition/`) showed
 large margins/non-full-frame geometry on the old card, confirming the fix.
+A follow-up game smoke suite (`20261217T031400Z-hw-game-suite/`) loaded
+ALESTE, GRADIUS, NEMESIS3, PACMAN, GOONIES and F1SPIRIT through the UART
+`ROM <file>` command. Every title returned `+OK loading ROM`, advanced
+frames with `cart=ROM FROM FILE`, and produced non-black VDP framebuffer
+output; captures are in the per-game `hw-game-*` run directories.
 Legacy-mode output remains 256x192. Legacy SCREEN 1-3 now uses the V9938
 programmable palette and per-raster register state through a TMS9918
 single-line renderer, rather than an end-of-frame snapshot and the fixed MSX1
@@ -282,9 +287,18 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       pixels-per-byte, CPU transfers wait for TR, and CMD=0 aborts.
       `host-test/vdp_incremental_command_test.c` covers HMMM, HMMC/LMCM
       backpressure, POINT/PSET/SRCH/LINE, LMMV/LMMM, HMMV/YMMM and abort;
-      direct `v9938_create()` tests keep immediate semantics. The HMMM path
-      was hardware-verified on the timed image (see below); the other opcodes
-      are host-tested only.
+      direct `v9938_create()` tests keep immediate semantics. Hardware
+      verification on 2026-12-17 used `VDP_CMD_BLIT.ROM` (LMMV/HMMV/LMMM/
+      HMMM/YMMM/PSET/LINE/SRCH/POINT) and `VDP_CMD_CPU.ROM` (LMMC/HMMC/LMCM
+      with TR-driven readback), with `VDP_SPRITE.ROM` covering mode-2
+      patterns/colours/collision/overflow. UART markers matched the host and
+      HD31 captures agreed with host palette-classified renders (sprite
+      99.47%, blit 94.35%, CPU transfer 98.06%); evidence is under
+      `test-images/hwlab-runs/20261217T030141Z-hw-vdp-sprite-640/`,
+      `20261217T030813Z-hw-vdp-cmd-blit-timing/` and
+      `20261217T030334Z-hw-vdp-cmd-cpu-640/`. The HMMM CE polling count
+      is `0x019E` (414) on both host and hardware, so the timed engine's
+      duration is hardware-verified in addition to the opcode result paths.
 - [x] S#0 F latch independent of IE0; enable changes recompute interrupt line.
       F now latches even with IE0 off, and writes to R#0/R#1 recompute the
       shared INT line from F/IE0 and the line latch/IE1. Host-tested;
@@ -367,6 +381,7 @@ Run the cheapest device checks before app builds:
 bash host-test/run_v9938_test.sh
 bash host-test/run_vdp_test_rom_test.sh
 sh host-test/run_vdp_advanced_test_rom_test.sh
+sh host-test/run_vdp_hw_verification_test.sh
 sh host-test/run_msx2_mapper_test.sh
 sh host-test/run_msx2_rtc_test.sh
 gcc -O1 -Wall -Wextra -Isrc/app host-test/framebuffer_blit_test.c \
