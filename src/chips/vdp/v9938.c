@@ -4,6 +4,7 @@
 #include <stdlib.h>
 
 static void sync_d0_command_busy(V9938 *v);
+static void command_advance(V9938 *v, uint32_t elapsed_ticks);
 static void evaluate_sprite_status_line(V9938 *v, const V9938_LineState *ls,
                                         unsigned m, unsigned y);
 
@@ -271,6 +272,7 @@ void v9938_frame_start(V9938 *v)
                       ((v->reg[9] & 0x80) ? 212u : 192u)) %
                       frameLines);
     v->lineStateValid = 1;
+    v->commandLastElapsed = 0;
 
     /* TEXT2 blink runs on the frame clock: R#13's high nibble is the ON period
      * in ten-frame units and the low nibble the OFF period. */
@@ -348,6 +350,22 @@ void v9938_set_frame_time(V9938 *v, unsigned elapsed, unsigned frameTicks)
         v->status[2] |= 0x20;
     else
         v->status[2] &= (uint8_t)~0x20;
+
+    if (v->timingActive) {
+        uint32_t last = v->commandLastElapsed;
+        uint32_t dt = elapsed >= last ? elapsed - last
+                                      : elapsed + frameTicks - last;
+        v->commandLastElapsed = elapsed;
+        command_advance(v, dt);
+    }
+}
+
+void v9938_set_timing_mode(V9938 *v, int enabled)
+{
+    if (!v) return;
+    v->timingActive = enabled ? 1 : 0;
+    v->commandLastElapsed = 0;
+    v->commandBudget = 0;
 }
 
 void v9938_set_trace_cpu_time(V9938 *v, uint32_t cpuTime)
@@ -604,8 +622,10 @@ static void command_finish(V9938 *v)
 	if (v->transferActive) v9938_trace_complete++;
 #endif
 	v->transferActive = 0;
+	v->commandIncremental = 0;
 	v->commandBusy = 0;
 	v->commandCm = 0;
+	v->commandBudget = 0;
 	/* S#2 CE (command executing). TR is left set: the reference clears it
 	 * only on an S#7 colour read, not when the command completes. */
 	v->status[2] &= (uint8_t)~0x01;
@@ -629,7 +649,9 @@ static void sync_d0_command_busy(V9938 *v)
 #endif
 }
 
-#ifdef V9938_DIAGNOSTIC_TIMED_D0_CE
+/* Approximate VDP command throughput from the reference timing table. The
+ * index is the R#8 sprite-disable bit (0x02) plus 1 while the display is
+ * active, so sprite/display contention changes each command unit's cost. */
 static unsigned hmmm_timing_per_byte(const V9938 *v)
 {
 	static const uint8_t timing[4] = { 92, 136, 92, 97 };
@@ -643,7 +665,18 @@ static unsigned hmmm_timing_per_byte(const V9938 *v)
 		mode |= 1;
 	return timing[mode];
 }
-#endif
+
+/* Master ticks per command unit. Byte commands move one packed byte; pixel
+ * commands move one dot. A byte is 4/2/1 dots depending on the mode. */
+static unsigned command_unit_ticks(V9938 *v, int byte_unit)
+{
+	unsigned ticks = hmmm_timing_per_byte(v) * 4u;
+	if (!byte_unit) {
+		unsigned ppb = command_pixels_per_byte(v->transferMode);
+		ticks = (ticks + ppb - 1) / ppb;
+	}
+	return ticks ? ticks : 1;
+}
 
 #ifdef V9938_TRACE
 static void trace_launch(const V9938 *v, unsigned op, unsigned dx,
@@ -676,7 +709,12 @@ static void command_color_write(V9938 *v, uint8_t data)
 {
 	if (!v->transferActive)
 		return;
+	/* In machine-timed mode the CPU must wait for TR before handing over
+	 * the next datum; a write while TR is clear is not consumed. */
+	if (v->timingActive && !(v->status[2] & 0x80))
+		return;
 	uint8_t trReadyBefore = (uint8_t)((v->status[2] >> 7) & 1);
+	int finished = 0;
 	if (v->transferCommand == 0xB0)
 	{
 		unsigned mode = v->transferMode;
@@ -717,12 +755,23 @@ static void command_color_write(V9938 *v, uint8_t data)
 		{
 			transfer_update_registers(v);
 			command_finish(v);
-			return;
+			finished = 1;
 		}
-		v->transferRemainingX = v->transferRowWidth;
-		v->transferRowX = 0;
+		else
+		{
+			v->transferRemainingX = v->transferRowWidth;
+			v->transferRowX = 0;
+		}
 	}
-	v->status[2] |= 0x80; /* TR: ready for the next data byte. */
+	if (finished)
+		v->status[2] |= 0x80; /* final datum leaves TR set */
+	else if (v->timingActive)
+	{
+		v->status[2] &= (uint8_t)~0x80;
+		v->commandBudget = 0;
+	}
+	else
+		v->status[2] |= 0x80; /* TR: ready for the next data byte. */
 }
 
 /* LMCM (logical move VRAM -> CPU) hands one pixel to the CPU per read of R#44
@@ -762,7 +811,392 @@ static void lmcm_consume(V9938 *v)
 		v->transferRemainingX = v->transferRowWidth;
 		v->transferRowX = 0;
 	}
-	lmcm_fetch(v);
+	if (v->timingActive)
+		v->commandBudget = 0;
+	else
+		lmcm_fetch(v);
+}
+
+static void command_start_timed(V9938 *v, uint8_t command, uint8_t colorPending)
+{
+	unsigned op = command & 0xF0;
+	unsigned mode = bitmap_mode(v);
+	if ((op != 0x40 && op != 0x50 && op != 0x60 && op != 0x70 &&
+	     op != 0x80 && op != 0x90 && op != 0xA0 && op != 0xB0 &&
+	     op != 0xC0 && op != 0xD0 && op != 0xE0 && op != 0xF0) ||
+	    (mode != 0x0C && mode != 0x10 && mode != 0x14 && mode != 0x1C))
+		return;
+
+	unsigned dx = command_x(v, 36, 37);
+	unsigned dy = command_y(v, 38, 39);
+	unsigned sx = command_x(v, 32, 33);
+	unsigned sy = command_y(v, 34, 35);
+	unsigned pixelWidth = mode_width(mode);
+	unsigned ppb = command_pixels_per_byte(mode);
+
+	v->commandOp = (uint8_t)op;
+	v->commandArg = command & 0x0F;
+	v->commandCm = (uint8_t)(op >> 4);
+	v->transferMode = (uint8_t)mode;
+	v->commandBusy = 1;
+	v->commandIncremental = 0;
+	v->commandIndex = 0;
+	v->commandTotal = 0;
+	v->commandBudget = 0;
+	v->status[2] |= 0x01; /* CE */
+
+	if (op == 0xB0 || op == 0xF0) /* CPU -> VDP transfers */
+	{
+		unsigned nx = op == 0xB0
+			? command_pixel_width(v, dx, sx, op)
+			: command_byte_width(v, mode);
+		unsigned ny = op == 0xB0
+			? command_pixel_height(v, dy, sy, op)
+			: command_height(v, dy, sy, op);
+		v->transferNy = (uint16_t)command_initial_ny(v);
+		v->transferCommand = (uint8_t)op;
+		v->transferOp = command & 0x0F;
+		v->transferMode = (uint8_t)mode;
+		v->transferX = (uint16_t)dx;
+		v->transferY = (uint16_t)dy;
+		v->transferRowWidth = (uint16_t)nx;
+		v->transferRemainingX = (uint16_t)nx;
+		v->transferRemainingY = (uint16_t)ny;
+		v->transferRowX = 0;
+		v->transferRowN = 0;
+		v->transferStepX = op == 0xB0
+			? ((v->reg[45] & 0x04) ? -1 : 1)
+			: ((v->reg[45] & 0x04) ? -(int16_t)ppb : (int16_t)ppb);
+		v->transferStepY = (v->reg[45] & 0x08) ? -1 : 1;
+		v->transferActive = 1;
+		v->transferColorPending = colorPending;
+		v->status[2] &= (uint8_t)~0x80; /* wait for TR timing */
+		return;
+	}
+	if (op == 0xA0) /* LMCM: VRAM -> CPU */
+	{
+		unsigned nx = command_pixel_width(v, sx, sx, op);
+		unsigned ny = command_pixel_height(v, sy, sy, op);
+		v->transferNy = (uint16_t)command_initial_ny(v);
+		v->transferCommand = (uint8_t)op;
+		v->transferOp = command & 0x0F;
+		v->transferMode = (uint8_t)mode;
+		v->transferX = (uint16_t)sx;
+		v->transferY = (uint16_t)sy;
+		v->transferRowWidth = (uint16_t)nx;
+		v->transferRemainingX = (uint16_t)nx;
+		v->transferRemainingY = (uint16_t)ny;
+		v->transferRowX = 0;
+		v->transferRowN = 0;
+		v->transferStepX = (v->reg[45] & 0x04) ? -1 : 1;
+		v->transferStepY = (v->reg[45] & 0x08) ? -1 : 1;
+		v->transferActive = 1;
+		v->status[2] &= (uint8_t)~0x80;
+		return;
+	}
+
+	v->commandIncremental = 1;
+	v->commandSourceColor = v->reg[44];
+	switch (op)
+	{
+	case 0x40: /* POINT */
+		v->commandSX = (uint16_t)sx;
+		v->commandSY = (uint16_t)sy;
+		v->commandTotal = 1;
+		break;
+	case 0x50: /* PSET */
+		v->commandDX = (uint16_t)dx;
+		v->commandDY = (uint16_t)dy;
+		v->commandTotal = 1;
+		break;
+	case 0x60: /* SRCH */
+		v->commandSX = (uint16_t)sx;
+		v->commandSY = (uint16_t)sy;
+		v->commandStepX = (v->reg[45] & 0x04) ? -1 : 1;
+		v->commandSourceColor = v->reg[44] & (uint8_t)mode_mask(mode);
+		v->commandArg = (v->reg[45] & 0x02) != 0;
+		v->commandTotal = pixelWidth;
+		break;
+	case 0x70: /* LINE */
+		v->commandLineNX = v->reg[40] | ((unsigned)(v->reg[41] & 3) << 8);
+		v->commandLineNY = v->reg[42] | ((unsigned)(v->reg[43] & 3) << 8);
+		v->commandLineTX = (v->reg[45] & 0x04) ? -1 : 1;
+		v->commandLineTY = (v->reg[45] & 0x08) ? -1 : 1;
+		v->commandLineXMajor = (v->reg[45] & 0x01) == 0;
+		v->commandLineX = (int)dx;
+		v->commandLineY = (int)dy;
+		v->commandLineASX = (v->commandLineNX - 1) >> 1;
+		v->commandLineAn = 0;
+		break;
+	case 0x80: /* LMMV */
+	case 0x90: /* LMMM */
+	{
+		unsigned nx = command_pixel_width(v, dx, sx, op);
+		unsigned ny = command_pixel_height(v, dy, sy, op);
+		v->commandDX = (uint16_t)dx;
+		v->commandDY = (uint16_t)dy;
+		v->commandSX = (uint16_t)sx;
+		v->commandSY = (uint16_t)sy;
+		v->commandNX = (uint16_t)nx;
+		v->commandNY = (uint16_t)ny;
+		v->commandInitialNY = (uint16_t)command_initial_ny(v);
+		v->commandStepX = (v->reg[45] & 0x04) ? -1 : 1;
+		v->commandStepY = (v->reg[45] & 0x08) ? -1 : 1;
+		v->commandTotal = nx * ny;
+		break;
+	}
+	case 0xC0: /* HMMV */
+	case 0xD0: /* HMMM */
+	case 0xE0: /* YMMM */
+	{
+		unsigned nx = op == 0xE0
+			? command_y_width(v, dx, mode)
+			: command_byte_width(v, mode);
+		unsigned ny = command_height(v, dy, sy, op);
+		v->commandDX = (uint16_t)dx;
+		v->commandDY = (uint16_t)dy;
+		v->commandSX = (uint16_t)sx;
+		v->commandSY = (uint16_t)sy;
+		v->commandNX = (uint16_t)nx;
+		v->commandNY = (uint16_t)ny;
+		v->commandInitialNY = (uint16_t)command_initial_ny(v);
+		v->commandStepX = (v->reg[45] & 0x04) ? -(int16_t)ppb : (int16_t)ppb;
+		v->commandStepY = (v->reg[45] & 0x08) ? -1 : 1;
+		v->commandTotal = nx * ny;
+		break;
+	}
+	default:
+		v->commandIncremental = 0;
+		v->commandBusy = 0;
+		v->commandCm = 0;
+		v->status[2] &= (uint8_t)~0x01;
+		break;
+	}
+}
+
+static void command_step(V9938 *v)
+{
+	unsigned op = v->commandOp;
+	unsigned mode = v->transferMode;
+	if (op == 0x40) /* POINT */
+	{
+		v->status[7] = pixel_get(v, mode, v->commandSX, v->commandSY);
+		v->reg[44] = v->status[7];
+		command_finish(v);
+		return;
+	}
+	if (op == 0x50) /* PSET */
+	{
+		command_logical_pixel(v, mode, v->commandDX, v->commandDY,
+				      v->reg[44], v->commandArg);
+		command_finish(v);
+		return;
+	}
+	if (op == 0x60) /* SRCH */
+	{
+		unsigned x = v->commandSX;
+		uint8_t pixel = pixel_get(v, mode, x, v->commandSY);
+		int found = ((pixel == v->commandSourceColor) != v->commandArg);
+		if (found)
+			v->status[2] |= 0x10;
+		else
+			v->status[2] &= (uint8_t)~0x10;
+		if (found || ++v->commandIndex > v->commandTotal ||
+		    ((unsigned)(x + v->commandStepX) & mode_width(mode)))
+		{
+			unsigned borderX;
+			if (!found)
+				x += v->commandStepX;
+			borderX = (unsigned)x & 0x1FF;
+			v->status[8] = (uint8_t)borderX;
+			v->status[9] = (uint8_t)(0xFE | ((borderX >> 8) & 1));
+			command_finish(v);
+			return;
+		}
+		v->commandSX = (uint16_t)(x + v->commandStepX);
+		return;
+	}
+	if (op == 0x70) /* LINE */
+	{
+		int x = v->commandLineX;
+		int y = v->commandLineY;
+		int nx = v->commandLineNX;
+		int ny = v->commandLineNY;
+		int tx = v->commandLineTX;
+		int ty = v->commandLineTY;
+		int xMajor = v->commandLineXMajor;
+		int asx = v->commandLineASX;
+		int an = v->commandLineAn;
+		int done = 0;
+
+		command_logical_pixel(v, mode, (unsigned)x & (mode_width(mode) - 1),
+				      (unsigned)y & 0x3FF,
+				      v->commandSourceColor, v->commandArg);
+		if (xMajor)
+		{
+			x += tx;
+			if (an++ == nx || ((unsigned)x & mode_width(mode)))
+				done = 1;
+			else if (asx < ny)
+			{
+				asx += nx;
+				y += ty;
+				if (ty < 0 && y < 0)
+					done = 1;
+			}
+			asx = (asx - ny) & 1023;
+		}
+		else
+		{
+			y += ty;
+			if (ty < 0 && y < 0)
+				done = 1;
+			else
+			{
+				if (asx < ny)
+				{
+					asx += nx;
+					x += tx;
+				}
+				asx = (asx - ny) & 1023;
+				if (an++ == nx || ((unsigned)x & mode_width(mode)))
+					done = 1;
+			}
+		}
+		v->commandLineASX = asx;
+		v->commandLineAn = an;
+		v->commandLineX = x;
+		v->commandLineY = y;
+		if (done)
+		{
+			command_update_dy(v, (unsigned)y);
+			command_finish(v);
+		}
+		return;
+	}
+	if (op == 0x80 || op == 0x90) /* LMMV / LMMM */
+	{
+		unsigned nx = v->commandNX ? v->commandNX : 1;
+		unsigned idx = v->commandIndex++;
+		unsigned col = idx % nx;
+		unsigned row = idx / nx;
+		unsigned tx = (v->commandDX + (int)col * v->commandStepX) &
+			      (mode_width(mode) - 1);
+		unsigned ty = (v->commandDY + (int)row * v->commandStepY) & 0x3FF;
+		uint8_t source = op == 0x80
+			? (v->reg[44] & (uint8_t)mode_mask(mode))
+			: v->commandSourceColor;
+		if (op == 0x90)
+		{
+			unsigned sx = (v->commandSX + (int)col * v->commandStepX) &
+				      (mode_width(mode) - 1);
+			unsigned sy = (v->commandSY + (int)row * v->commandStepY) & 0x3FF;
+			source = pixel_get(v, mode, sx, sy);
+		}
+		command_logical_pixel(v, mode, tx, ty, source, v->commandArg);
+		if (v->commandIndex >= v->commandTotal)
+		{
+			command_update_dy(v, v->commandDY +
+					  v->commandNY * v->commandStepY);
+			if (op == 0x90)
+				command_update_sy(v, v->commandSY +
+						  v->commandNY * v->commandStepY);
+			command_update_ny(v, v->commandInitialNY - v->commandNY);
+			command_finish(v);
+		}
+		return;
+	}
+	if (op == 0xC0 || op == 0xD0 || op == 0xE0) /* byte commands */
+	{
+		unsigned nx = v->commandNX ? v->commandNX : 1;
+		unsigned idx = v->commandIndex++;
+		unsigned col = idx % nx;
+		unsigned row = idx / nx;
+		unsigned tx = (v->commandDX + (int)col * v->commandStepX) &
+			      (mode_width(mode) - 1);
+		unsigned ty = (v->commandDY + (int)row * v->commandStepY) & 0x3FF;
+		unsigned raw = pixel_addr(mode, tx, ty) & 0x1FFFFu;
+		if (!(raw & ~command_read_mask(v)))
+		{
+			unsigned dst = raw & command_write_mask(v);
+			if (op == 0xC0)
+				v->vram[dst] = v->reg[44];
+			else
+			{
+				unsigned sourceX = op == 0xD0
+					? (v->commandSX + (int)col * v->commandStepX) & (mode_width(mode) - 1)
+					: tx;
+				unsigned sourceY = (v->commandSY + (int)row * v->commandStepY) & 0x3FF;
+				unsigned src = pixel_addr(mode, sourceX, sourceY) & 0x1FFFFu;
+				if (!(src & ~command_read_mask(v)))
+					v->vram[dst] = v->vram[src & command_read_mask(v)];
+			}
+		}
+		if (v->commandIndex >= v->commandTotal)
+		{
+			if (op == 0xC0)
+			{
+				command_update_dy(v, v->commandDY +
+						  v->commandNY * v->commandStepY);
+				command_update_ny(v, v->commandInitialNY - v->commandNY);
+			}
+			else
+			{
+				command_update_sy(v, v->commandSY +
+						  v->commandNY * v->commandStepY);
+				command_update_dy(v, v->commandDY +
+						  v->commandNY * v->commandStepY);
+				command_update_ny(v, v->commandInitialNY - v->commandNY);
+			}
+			command_finish(v);
+		}
+		return;
+	}
+}
+
+static void command_advance(V9938 *v, uint32_t elapsed_ticks)
+{
+	if (!v->timingActive)
+		return;
+	if (!v->commandIncremental && !v->transferActive)
+	{
+		v->commandBudget = 0;
+		return;
+	}
+	v->commandBudget += elapsed_ticks;
+	if (v->transferActive)
+	{
+		/* CPU transfer commands wait for the beam, then raise TR. */
+		if (v->status[2] & 0x80)
+			return;
+		unsigned byteUnit = v->transferCommand == 0xF0;
+		unsigned ticks = command_unit_ticks(v, byteUnit);
+		if (v->commandBudget < ticks)
+			return;
+		v->commandBudget -= ticks;
+		if (v->transferCommand == 0xA0)
+			lmcm_fetch(v);
+		else
+		{
+			v->status[2] |= 0x80;
+			if (v->transferColorPending)
+			{
+				v->transferColorPending = 0;
+				command_color_write(v, v->reg[44]);
+			}
+		}
+		return;
+	}
+	while (v->commandIncremental)
+	{
+		int byteUnit = v->commandOp == 0xC0 || v->commandOp == 0xD0 ||
+			       v->commandOp == 0xE0;
+		unsigned ticks = command_unit_ticks(v, byteUnit);
+		if (v->commandBudget < ticks)
+			break;
+		v->commandBudget -= ticks;
+		command_step(v);
+	}
 }
 
 static void command_start(V9938 *v, uint8_t command)
@@ -774,6 +1208,11 @@ static void command_start(V9938 *v, uint8_t command)
 	v->transferColorPending = 0;
 	/* Any command write ends the previous one; CMD=0 is ABRT/STOP. */
 	command_finish(v);
+	if (v->timingActive)
+	{
+		command_start_timed(v, command, colorPending);
+		return;
+	}
 	unsigned mode = bitmap_mode(v);
 	if ((op != 0x40 && op != 0x50 && op != 0x60 && op != 0x70 && op != 0x80 && op != 0x90 && op != 0xA0 && op != 0xB0 &&
 	     op != 0xC0 && op != 0xD0 && op != 0xE0 && op != 0xF0) ||

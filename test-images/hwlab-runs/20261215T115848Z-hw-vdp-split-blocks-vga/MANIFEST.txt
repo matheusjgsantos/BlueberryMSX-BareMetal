@@ -1,0 +1,57 @@
+Hardware split-verification bundle (2026-12-15)
+=============================================
+
+Target: Waveshare CM PoE board, CM3+ 1GB, lattepanda lab host.
+Image: src/app/msx.img, 593896 bytes,
+       SHA-256 5b2226aae8b58f6871639bb8901d8b3a3f859d71841cae9730d6e912810ee938
+       (commit 4d84150 plus uncommitted lab tooling/docs).
+Config: 640x480 CEA test config (config-vga.txt),
+        SHA-256 ec3795dfafc0c05b956013457f78508e95496451385ce3b5d8ad80c632928c25.
+Test ROM: VDP_SPLIT_BLOCKS.ROM, 16384 bytes,
+          SHA-256 8b55dd07f5e5a250d8df319a91b2842f5ede189f57097b36f1a99bfba67dffa3.
+Capture: HD31, 1280x720 (native), warmup 30, file
+         20261215T115848Z-hw-vdp-split-blocks-vga.png (64426 bytes).
+
+Why 640x480:
+- The release 720p config (hdmi_group=1, hdmi_mode=4) produced a blinking
+  picture on a directly attached monitor and a flat black HD31 capture with
+  BOTH the current image and the known-good 2026-11-15 image. config_hdmi_boost=7
+  did not change that. 640x480 (hdmi_group=1, hdmi_mode=1) locks and is used
+  for this test. This is a lab/display-mode limitation, not evidence of a
+  current V9938 regression.
+
+UART commands:
+  tools/hwlab/hwlab control --command 'ROM VDP_SPLIT_BLOCKS.ROM'
+  tools/hwlab/hwlab control --command VDP
+  tools/hwlab/hwlab control --command STATUS
+  tools/hwlab/hwlab control --command VIDEO
+
+Observed VDP:
+  +VDP r0=00 r1=60 r2=06 r3=80 r4=00 r7=00 r8=08 r9=80 r19=64 r23=00 s0=9C pal1=7,0,0 vram=00,01,F1 ls=0
+Observed STATUS:
+  +STATUS frames=6899 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=4045
+Observed VIDEO:
+  VIDEO: ready=1 rgb0=000000 different=27136 hash=6F132DC5 fb=800x480 pitch=1600 depth=16 blit=1 fbd=192000 fbh=DF0543C5 fbpx=00000000/0000F800
+
+Pixel analysis:
+  ffmpeg -i <capture.png> -f rawvideo -pix_fmt rgb24 shot.rgb
+  python3 ../20261215T115911Z-hw-vdp-split-blocks-vga640/analyze_split.py \
+      shot.rgb 1280 720
+
+Result (see split-report.txt):
+  green rows: [(101, 345)]
+  red rows: [(347, 617)]
+  active bbox rows: 97 620
+  active height: 524
+  split capture row: 346.5
+  estimated source line: 100.94274809160305
+  split check: PASS
+
+Interpretation:
+- The active 212-line area is green through source line 99 and red from
+  source line 100 onward (HD31 scaler shifts the measured boundary by under
+  one source line; the earlier hardware-verified capture measures 100.56).
+- This is a hardware PASS for the green rows 0-99 / red rows 100-191 split
+  target on the current image at 640x480.
+- It is not a claim that 720p output is stable, nor that all other V9938
+  (interlace/512-dot/command/sprite) or MSX2 gates are hardware-complete.

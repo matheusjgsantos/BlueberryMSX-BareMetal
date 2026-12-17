@@ -1,0 +1,26 @@
+Final timed-command image: HMMM hardware verification (2026-12-16)
+================================================================
+
+Image: src/app/msx.img, 598376 bytes,
+       SHA-256 84979ce9232f62255f225f9184b646d68903a166a7cd631c11e7776d3c74290f.
+Config: 640x480 CEA (hdmi_group=1, hdmi_mode=1).
+ROM: VDP_COMMAND.ROM, 16384 bytes,
+     SHA-256 bd8340f9dfec24a6a9064f7e56f1063d569bbbe7ebffcd15f7c2dbd91cd7441d.
+
+Hardware:
+  ROM VDP_COMMAND.ROM -> +OK loading ROM
+  PEEK C100 -> +PEEK C100=A5
+  STATUS -> frames=742 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=4013
+
+Analysis:
+  ffmpeg -i 20261216T011411Z-hw-vdp-command-final-timed.png -f rawvideo -pix_fmt rgb24 shot.rgb
+  python3 ../20261215T232035Z-hw-vdp-command-final/analyze_command.py shot.rgb
+
+Result:
+  green row ranges: [(155, 198), (236, 279)]
+  range 155 198 x 63 208 max count 146
+  range 236 279 x 62 208 max count 147
+  command copy check: PASS
+
+This is the final image's hardware PASS for the timed HMMM path. Other
+opcodes are covered by host-test/vdp_incremental_command_test.c.

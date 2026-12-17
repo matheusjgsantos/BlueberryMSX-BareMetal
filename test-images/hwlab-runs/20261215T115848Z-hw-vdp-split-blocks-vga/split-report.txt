@@ -1,0 +1,8 @@
+green rows: [(101, 345)]
+red rows: [(347, 617)]
+active bbox rows: 97 620
+active height: 524
+split capture row: 346.5
+estimated source line: 100.94274809160305
+dominant quantized RGB: [((15, 0, 0), 120125), ((0, 15, 0), 111827), ((14, 0, 0), 9392), ((2, 0, 0), 8043), ((0, 3, 0), 7189), ((0, 12, 0), 5756), ((13, 0, 0), 5547), ((8, 0, 0), 4798)]
+split check: PASS

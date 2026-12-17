@@ -1,0 +1,7 @@
+{
+  "bytes": 26528597,
+  "device": "/dev/v4l/by-id/usb-MACROSILICON_HD31_video-video-index0",
+  "ok": true,
+  "out": "hwlab/runs/20261217T023254Z-stable-sd-logo-transition-retry.mkv",
+  "seconds": 35.0
+}

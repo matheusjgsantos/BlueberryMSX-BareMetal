@@ -3,26 +3,55 @@
 Autonomous build → deploy → observe → collect loop for the BlueberryMSX
 bare-metal emulator running on the Waveshare Compute Module PoE board.
 
-## Lab topology (verified 2026-12-08)
+## Lab topology (lattepanda verified 2026-12-15)
 
 | Item | Value |
 |---|---|
-| Lab host | `matheusjgsantos@asus-c433t.local` (Intel x86_64, CachyOS, kernel 7.3) |
+| Lab host | `matheusjgsantos@lattepanda.local`, Arch Linux x86_64, kernel `6.18.67-1-lts` (`HWLAB_HOST` overrides) |
+| Previous lab host | `matheusjgsantos@asus-c433t.local` (Intel x86_64, CachyOS, kernel 7.3; historical evidence only) |
 | Target board | Waveshare CM PoE board, **Compute Module 3+ 1GB** (revision `a02100`) |
-| Debug UART | CP2102 → `/dev/ttyUSB0`, by-id `usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0`, 115200 baud |
-| HDMI capture | MacroSilicon HD31 → by-id `usb-MACROSILICON_HD31_video-video-index0` (currently `/dev/video2`), MJPG 1280x720@30 |
-| Host tools | `gcc`, `make`, `git`, `mtools`, `ffmpeg`, `v4l2-ctl`, python3 + pyserial; **no node** (flashy unavailable) |
-| rpiboot | built from source at `~/usbboot/rpiboot` (usbboot `2a2d584`, 2026-12-08) |
+| Debug UART | CP2102 (115200 baud), by-id `usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0` → `/dev/ttyUSB0` |
+| HDMI capture | MacroSilicon HD31, by-id `usb-MACROSILICON_HD31_video-video-index0` → `/dev/video0` (metadata `/dev/video1`), MJPG 1280x720@30 |
+| Relay control | Internal Arduino Micro, by-id `usb-Arduino_LLC_Arduino_Micro-if00` → `/dev/ttyACM0`; active-low **A2 = board power, A5 = SLAVE** (user-confirmed 2026-12-15); see `tools/hwlab/relay/README.md` |
+| Host tools | `python3` 3.14, pyserial 3.5, `ffmpeg`, `v4l2-ctl`, `mtools`, `git`, `make`, `gcc`, `usbutils`; no node |
+| rpiboot | built from `~/usbboot` (commit `7def881b`) and symlinked to `/usr/local/bin/rpiboot`; `/etc/udev/rules.d/99-msx-lab.rules` installed |
 
-The names `/dev/usb0` / `/dev/usb1` do not exist; always use the by-id path
-above (it survives `ttyUSB*` renumbering). The old Pi3 host had a CH340 aux
-port; the Intel host has none, and `reset-capture` skips it when absent.
+`hwlab discover` verified the by-id paths above on the new host. The user is in
+the `video` and `uucp` groups. `/dev/usb0` and `/dev/usb1` still do not exist.
+The old Pi3 host had a CH340 aux port; the lattepanda has none, and
+`reset-capture` skips the aux capture when absent.
 
-**rpiboot works on the Intel host.** The Pi3 `dwc_otg` controller was what
-stalled the second-stage `start.elf` transfer; the Intel xHCI host completes
-it (`Second stage boot server done`, CM SD exposed as `/dev/sda`). Use the
-`rpiboot` command below; no sudo is needed on this host (`99-rpiboot.rules`
-already grants the boot ROM to the user).
+**rpiboot is installed and provisioning now works on the lattepanda.** The
+managed USB hub caused bulk-write failures (`Failed to read correct length,
+returned 0`); removing it and connecting the board's SLAVE USB directly to
+the lattepanda let `rpiboot` complete the second stage and expose `/dev/sda`
+with `MSXBOOT`/`MSXDATA`. `hwlab provision` then wrote and read back the
+current image, config, cmdline, dev `msx.ini` and VDP test ROMs successfully.
+Keep the provisioning path direct; the Arduino/relay controller is on the
+managed hub and may be unavailable when that hub is removed.
+
+## Lattepanda relay sequence
+
+The internal Arduino is now command-controlled; its old two-second auto-toggle
+sketch was replaced. Use `tools/hwlab/hwlab relay` rather than manual guessing:
+
+```bash
+tools/hwlab/hwlab relay STATUS
+tools/hwlab/hwlab relay 'ALL OFF'
+```
+
+1. **Provisioning:** fit `nRPIBOOT` / `EMMC_DISABLE`, enable A5 (`SLAVE ON`),
+   then power the board with A2 (`POWER ON`). `hwlab rpiboot` must see
+   `BCM2710 Boot` and expose an `sd*` disk before `hwlab provision` is run.
+2. **Runtime:** remove `nRPIBOOT` / `EMMC_DISABLE`, disable A5 (`SLAVE OFF`),
+   then power-cycle A2 (`POWER OFF`, pause, `POWER ON`). The board should boot
+   from SD and the CP2102 UART / HD31 HDMI are used for development.
+
+If the managed hub is removed, the Arduino relays are unavailable; perform the
+same transitions manually. Keep the SLAVE USB path direct to the lattepanda
+for provisioning; do not route it through the managed hub.
+
+Both relays are active-low and are forced OFF by the sketch at Arduino boot.
 
 ## Architecture
 
@@ -38,8 +67,10 @@ All SSH is non-interactive (`BatchMode=yes`); a broken key fails loudly.
 
 ```bash
 tools/hwlab/hwlab discover                 # inventory + who holds each device
+tools/hwlab/hwlab relay STATUS             # read lattepanda Arduino relay state
+tools/hwlab/hwlab relay 'ALL OFF'          # force both relays off
 tools/hwlab/hwlab serial --seconds 30      # passive UART capture (CP2102)
-tools/hwlab/hwlab serial --port /dev/serial/by-id/usb-1a86_USB_Serial-if00-port0
+tools/hwlab/hwlab serial --port /dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0
 tools/hwlab/hwlab serial --until 'boot: releasing emulation core' --seconds 90
 tools/hwlab/hwlab shot                     # one HDMI frame (1280x720 MJPG)
 tools/hwlab/hwlab record --seconds 10      # short HDMI recording (.mkv)
@@ -81,11 +112,15 @@ so it cannot be used for runtime control. It is still the fastest way to
 provision the card without removing it:
 
 ```bash
-# Board powered with the normal SLAVE cable connected (BCM2710 Boot).
+# Lattepanda: fit nRPIBOOT/EMMC_DISABLE, enable Arduino A5 (SLAVE), then
+# power with Arduino A2. With the managed hub removed, do this manually:
+# board OFF, SLAVE USB direct to the lattepanda, board ON.
+# The CM should enumerate as BCM2710 Boot.
 tools/hwlab/hwlab provision
-# Then disconnect SLAVE and power-cycle into the emulator.
+# Then disable SLAVE, power-cycle the board, and use UART/HDMI for runtime.
+tools/hwlab/hwlab discover
 tools/hwlab/hwlab serial --seconds 30 --label msx2-boot
-tools/hwlab/hwlab control --port /dev/ttyUSB0 --command PING
+tools/hwlab/hwlab control --command PING
 tools/hwlab/hwlab shot
 ```
 
@@ -113,13 +148,15 @@ tools/hwlab/hwlab control --port /dev/ttyUSB0 --command 'UI F10'
 tools/hwlab/hwlab shot
 ```
 
-`control` skips interleaved log lines and returns the first `+` or `-ERR`
-protocol response. Read-only commands (`PING`, `STATUS`, `VDP`, `VIDEO`, `PEEK`,
-`HELP`) retry a lost reply up to three times; state-changing commands are sent
-once only. `VDP` and `VIDEO` expose non-destructive VDP/framebuffer diagnostics.
-`UI F10`/`SHOT` queue the normal capture action; capture files go to the data
-partition's configured `capture.dir`. Use the block-pattern test ROMs for HD31
-captures; one-pixel stripes alias into a solid dark image.
+`control` defaults to the CP2102 UART (the Arduino's `/dev/ttyACM0` is
+reserved for `hwlab relay`). It skips interleaved log lines and returns the
+first `+` or `-ERR` protocol response. Read-only commands (`PING`, `STATUS`,
+`VDP`, `VIDEO`, `PEEK`, `HELP`) retry a lost reply up to three times;
+state-changing commands are sent once only. `VDP` and `VIDEO` expose
+non-destructive VDP/framebuffer diagnostics. `UI F10`/`SHOT` queue the normal
+capture action; capture files go to the data partition's configured
+`capture.dir`. Use the block-pattern test ROMs for HD31 captures; one-pixel
+stripes alias into a solid dark image.
 
 ## Deployment paths
 

@@ -1,0 +1,26 @@
+Final timed-command image: 512-dot hardware verification (2026-12-16)
+==================================================================
+
+Image: src/app/msx.img, 598376 bytes,
+       SHA-256 84979ce9232f62255f225f9184b646d68903a166a7cd631c11e7776d3c74290f.
+Config: 640x480 CEA (hdmi_group=1, hdmi_mode=1).
+ROM: VDP_512.ROM, 16384 bytes,
+     SHA-256 70f77a666a4e24f912e9eea7da3af78688c6db0366a39db58390223c6fc6b349.
+
+Hardware:
+  ROM VDP_512.ROM -> +OK loading ROM
+  PEEK C100 -> +PEEK C100=A5
+  VDP -> r0=08 r1=40 r2=00 r3=80 r4=00 r7=00 r8=02 r9=80 r19=00 r23=00 s0=C8
+
+Analysis:
+  ffmpeg -i 20261216T011451Z-hw-vdp-512-final-timed.png -f rawvideo -pix_fmt rgb24 shot.rgb
+  python3 ../20261215T232010Z-hw-vdp-512-final/analyze_512.py shot.rgb
+
+Result:
+  row 360 runs: [('K', 0, 205), ('G', 207, 349), ('R', 352, 495),
+                 ('W', 497, 639), ('K', 642, 781), ('G', 783, 925),
+                 ('R', 928, 1071), ('W', 1073, 1214), ('K', 1216, 1279)]
+  non-black band widths: [143, 144, 143, 143, 144, 142]
+  512 check: PASS
+
+This is the final image's hardware PASS for native 512-dot output.

@@ -125,7 +125,7 @@ void VDPBlit_Redraw (void)
 		return;
 	}
 
-	msx_blit_frame_strided (s_pFrameBuffer, s_nWidth, s_nHeight, s_nPitchBytes,
+	msx_blit_frame_letterboxed (s_pFrameBuffer, s_nWidth, s_nHeight, s_nPitchBytes,
 			s_nDepth, s_TempFrame, MSX_MAX_WIDTH, (int) s_nSourceWidth,
 			(int) s_nSourceHeight);
 }
@@ -208,7 +208,7 @@ extern "C" void msx_frame_render (void *pMachine)
 		}
 	}
 
-	s_nLastBlitOk = msx_blit_frame_strided (s_pFrameBuffer, s_nWidth, s_nHeight,
+	s_nLastBlitOk = msx_blit_frame_letterboxed (s_pFrameBuffer, s_nWidth, s_nHeight,
 		       s_nPitchBytes, s_nDepth, s_TempFrame, MSX_MAX_WIDTH,
 		       (int) s_nSourceWidth, (int) s_nSourceHeight);
 }

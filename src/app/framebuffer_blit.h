@@ -2,6 +2,7 @@
 #define MSX_FRAMEBUFFER_BLIT_H
 
 #include <stdint.h>
+#include <string.h>
 
 /* The renderer reserves a 512-dot row even in 256-dot modes. Keep the source
  * stride separate from its visible width when scaling or packing a capture. */
@@ -28,6 +29,55 @@ static inline int msx_blit_frame_strided(void *dst, int width, int height, int p
         }
     }
     return 1;
+}
+
+/* Blit the MSX active display at its nominal 4:3 aspect ratio. The VDP keeps
+ * producing native 192/212-line and 256/512-dot frames; the display rectangle
+ * only adds black borders when the framebuffer is wider or taller than 4:3.
+ * This avoids stretching MSX pixels on 800x480 (15:9) and similar panels. */
+static inline int msx_blit_frame_letterboxed(void *dst, int width, int height,
+                                             int pitch, int depth,
+                                             const uint32_t *src,
+                                             int src_stride, int src_width,
+                                             int src_height)
+{
+    if (!dst || !src || width <= 0 || height <= 0 ||
+        src_width <= 0 || src_height <= 0 || src_stride < src_width ||
+        (depth != 16 && depth != 32) || pitch <= 0 ||
+        pitch % (depth / 8) || width > pitch / (depth / 8)) return 0;
+
+    int dst_width = width;
+    int dst_height = width * 3 / 4;
+    if (dst_height > height) {
+        dst_height = height;
+        dst_width = height * 4 / 3;
+    }
+    if (dst_width <= 0 || dst_height <= 0) return 0;
+
+    int x0 = (width - dst_width) / 2;
+    int y0 = (height - dst_height) / 2;
+    uint8_t *base = (uint8_t *)dst;
+    int bytes_per_pixel = depth / 8;
+
+    /* Clear only the borders. The active rectangle is completely overwritten
+     * by the blit below, so clearing it first would only create a visible
+     * black interval while the display scans the framebuffer. */
+    for (int y = 0; y < y0; y++)
+        memset(base + y * pitch, 0, (size_t)(width * bytes_per_pixel));
+    for (int y = y0 + dst_height; y < height; y++)
+        memset(base + y * pitch, 0, (size_t)(width * bytes_per_pixel));
+    if (x0 > 0) {
+        size_t bar_bytes = (size_t)x0 * (size_t)bytes_per_pixel;
+        for (int y = y0; y < y0 + dst_height; y++) {
+            uint8_t *row = base + y * pitch;
+            memset(row, 0, bar_bytes);
+            memset(row + (width - x0) * bytes_per_pixel, 0, bar_bytes);
+        }
+    }
+
+    uint8_t *out = base + y0 * pitch + x0 * bytes_per_pixel;
+    return msx_blit_frame_strided(out, dst_width, dst_height, pitch, depth,
+                                  src, src_stride, src_width, src_height);
 }
 
 /* Convert a strided source into packed RGB888 for PPM capture. The caller

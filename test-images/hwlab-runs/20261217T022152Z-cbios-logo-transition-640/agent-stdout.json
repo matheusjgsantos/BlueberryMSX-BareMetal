@@ -1,0 +1,7 @@
+{
+  "bytes": 34813675,
+  "device": "/dev/v4l/by-id/usb-MACROSILICON_HD31_video-video-index0",
+  "ok": true,
+  "out": "hwlab/runs/20261217T022152Z-cbios-logo-transition-640.mkv",
+  "seconds": 35.0
+}

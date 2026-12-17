@@ -1,0 +1,8 @@
+{
+  "bytes": 7304,
+  "device": "/dev/v4l/by-id/usb-MACROSILICON_HD31_video-video-index0",
+  "ok": true,
+  "out": "hwlab/runs/20261216T011411Z-hw-vdp-command-final-timed.png",
+  "size": "1280x720",
+  "warmup": 30
+}

@@ -1,0 +1,8 @@
+{
+  "bytes": 64426,
+  "device": "/dev/v4l/by-id/usb-MACROSILICON_HD31_video-video-index0",
+  "ok": true,
+  "out": "hwlab/runs/20261215T115848Z-hw-vdp-split-blocks-vga.png",
+  "size": "1280x720",
+  "warmup": 30
+}

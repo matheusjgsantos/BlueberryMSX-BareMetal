@@ -1,7 +1,16 @@
 # UART development card configuration
 
 Copy `msx.ini` to the data partition root and `cmdline.txt` to the boot
-partition root for lab development without the RPMC physical bus.
+partition root for lab development without the RPMC physical bus. Use
+`config.txt` as the boot-partition config for the Waveshare + HD31 lab. It
+selects 640x480 (HDMI CEA mode 1) and disables firmware overscan; the
+`cmdline.txt` sets the matching 640x480 framebuffer. This keeps the VDP's
+4:3 active image full-screen and avoids the shifted/cropped logo seen with a
+scaled 800x480 framebuffer and overscan enabled. Provision with:
+
+```sh
+tools/hwlab/hwlab provision --config tools/hwlab/uart-dev/config.txt
+```
 
 `msxbus=off` is required: with the bus enabled, GPIO14/15 become IORQ/MREQ and
 the CP2102 UART is deliberately disabled. `usbmode=host` keeps the physical

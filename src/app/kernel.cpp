@@ -650,10 +650,9 @@ CKernel::CKernel (void):
 	// otherwise. With width=0 Circle asks the firmware for the CONNECTED
 	// display's preferred mode: the DSI panel reports 800x480 and runs at
 	// full speed, but an external HDMI monitor reports its native mode
-	// (e.g. 1920x1080) and msx_blit_frame then scales the active source
-	// (256x192, or 512x212 for SCREEN 6/7) up to the full framebuffer every
-	// frame - ~5x the pixel work, which is what
-	// made everything slow on HDMI while DSI was perfect. The firmware
+	// (e.g. 1920x1080); scaling the active source (256x192 or 512x212)
+	// into a large framebuffer every frame costs ~5x the pixel work, which is
+	// what made everything slow on HDMI while DSI was perfect. The firmware
 	// picks a supported timing for sinks that cannot do 800x480 exactly;
 	// VDPBlit_Init clamps the target to the granted pitch.
 	m_Screen (m_Options.GetWidth () ? m_Options.GetWidth () : MSX_FB_WIDTH,

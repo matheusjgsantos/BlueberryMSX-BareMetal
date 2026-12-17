@@ -33,3 +33,7 @@ gcc ${V9938_TEST_CFLAGS:-} -O1 -Wall -Wextra -Iinclude -Isrc/chips/vdp \
     host-test/vdp_command_test.c src/chips/vdp/v9938.c \
     src/chips/vdp/tms9918.c host-test/trace_stub.c -o /tmp/vdp_command_test
 /tmp/vdp_command_test
+gcc ${V9938_TEST_CFLAGS:-} -O1 -Wall -Wextra -Iinclude -Isrc/chips/vdp \
+    host-test/vdp_incremental_command_test.c src/chips/vdp/v9938.c \
+    src/chips/vdp/tms9918.c host-test/trace_stub.c -o /tmp/vdp_incremental_command_test
+/tmp/vdp_incremental_command_test

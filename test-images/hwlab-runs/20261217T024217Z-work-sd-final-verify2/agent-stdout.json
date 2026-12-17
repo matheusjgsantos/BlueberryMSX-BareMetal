@@ -1,0 +1,7 @@
+{
+  "bytes": 13059496,
+  "device": "/dev/v4l/by-id/usb-MACROSILICON_HD31_video-video-index0",
+  "ok": true,
+  "out": "hwlab/runs/20261217T024217Z-work-sd-final-verify2.mkv",
+  "seconds": 10.0
+}

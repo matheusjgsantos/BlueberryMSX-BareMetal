@@ -1,0 +1,29 @@
+# Lab HDMI configuration for Waveshare + HD31 capture.
+# Native 640x480 framebuffer/output with no firmware overscan so the VDP's
+# 4:3 active image is not cropped or rescaled by the firmware.
+
+[pi02]
+kernel=msx-pi3.img
+
+[pi3]
+kernel=msx-pi3.img
+
+[pi4]
+kernel=msx-pi4.img
+armstub=armstub7-rpi4.bin
+max_framebuffers=2
+
+[cm4]
+kernel=msx-pi4.img
+otg_mode=1
+
+[all]
+arm_64bit=0
+initial_turbo=1
+hdmi_force_hotplug=1
+disable_splash=1
+hdmi_group=1
+hdmi_mode=1
+hdmi_drive=2
+config_hdmi_boost=7
+disable_overscan=1

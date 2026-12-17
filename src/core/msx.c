@@ -638,9 +638,6 @@ static void slot_write_io(void *ref, UInt16 port, UInt8 val) {
     }
     if (port == 0xA8) {
         unsigned pc = ((R800*)machine->z80)->regs.PC.W;
-        msx_diag(machine, "CKR [A8] PC=%04X val=%02X -> R0=%d R1=%d R2=%d R3=%d",
-                 (int)pc, (int)val,
-                 val & 0x03, (val>>2)&0x03, (val>>4)&0x03, (val>>6)&0x03);
         machine->slotReg = val;
         machine->activeSlot[0] = val & 0x03;
         machine->activeSlot[1] = (val >> 2) & 0x03;
@@ -656,14 +653,10 @@ static void slot_write_io(void *ref, UInt16 port, UInt8 val) {
         return;
     }
     if (port == 0xAA) {
-        msx_diag(machine, "CKR [AA-GIO] PC=%04X val=%02X",
-                 (int)((R800*)machine->z80)->regs.PC.W, (int)val);
         ppi_write_clo(machine, val);
         return;
     }
     if (port == 0xAB) {
-        msx_diag(machine, "CKR [AB-PPI] PC=%04X val=%02X",
-                 (int)((R800*)machine->z80)->regs.PC.W, (int)val);
         ppi_write_chi(machine, val);
         return;
     }
@@ -770,6 +763,8 @@ MSX_Machine* msx_create_profile(MSX_MachineType type) {
         free(machine);
         return NULL;
     }
+    if (type == MSX_MACHINE_MSX2)
+        v9938_set_timing_mode((V9938 *)machine->vdp, 1);
 
     machine->sound = type == MSX_MACHINE_COLECOVISION
         ? (void*)calloc(1, sizeof(SN76489)) : (void*)psg_create();

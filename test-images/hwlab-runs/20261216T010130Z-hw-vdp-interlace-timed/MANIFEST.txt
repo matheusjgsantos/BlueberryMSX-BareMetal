@@ -1,0 +1,26 @@
+Interlace hardware verification on the timed-command image (2026-12-16)
+====================================================================
+
+Image: src/app/msx.img, 598376 bytes,
+       SHA-256 84979ce9232f62255f225f9184b646d68903a166a7cd631c11e7776d3c74290f.
+Config: 640x480 CEA (hdmi_group=1, hdmi_mode=1).
+ROM: VDP_INTERLACE.ROM, 16384 bytes,
+     SHA-256 3a6558f82dadf30caab64257c5002568221565e4665c6ff5f5683d8c1c24fb3b.
+
+Hardware:
+  ROM VDP_INTERLACE.ROM -> +OK loading ROM
+  PEEK C100 -> +PEEK C100=01   (even field seen)
+  PEEK C101 -> +PEEK C101=01   (odd field seen)
+  PEEK C103 -> +PEEK C103=62   (98 EO transitions)
+  VDP -> r0=06 r1=40 r2=20 r3=80 r4=00 r7=00 r8=02 r9=8C r19=00 r23=00 s0=C8
+
+The same ROM's page alternation was captured on the previous image
+(green/green/red/green in 20261215T231911Z/231925Z/231932Z/231937Z). The
+timed-command change does not alter the field/page path; this run confirms
+the markers and transition counter on the rebuilt image. The earlier
+512-dot and HMMM captures were also rerun on this image (see their
+20261216 manifests).
+
+This is a hardware PASS for interlace field toggling on the timed-command
+image, not a claim of full two-field presentation or blanket V9938
+completion.

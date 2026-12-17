@@ -166,6 +166,26 @@ typedef struct {
      * "fast blink" mode is not emulated. */
     uint8_t blinkState;
     uint16_t blinkCount;
+    /* Incremental command engine (machine-driven timing mode). Direct VDP
+     * users keep the immediate semantics used by the device tests; the MSX
+     * machine enables timing so commands execute against the emulated beam. */
+    uint8_t timingActive;
+    uint32_t commandLastElapsed;
+    uint32_t commandBudget;
+    uint8_t commandIncremental;
+    uint8_t commandOp;
+    uint8_t commandArg;
+    uint8_t commandSourceColor;
+    uint32_t commandIndex;
+    uint32_t commandTotal;
+    uint16_t commandDX, commandDY, commandSX, commandSY;
+    uint16_t commandNX, commandNY, commandInitialNY;
+    int16_t commandStepX, commandStepY;
+    int commandLineASX, commandLineAn;
+    int commandLineNX, commandLineNY;
+    int commandLineX, commandLineY;
+    int commandLineTX, commandLineTY;
+    uint8_t commandLineXMajor;
 } V9938;
 
 V9938* v9938_create(void);
@@ -189,6 +209,11 @@ unsigned v9938_frame_lines(const V9938 *vdp);
  * latched for the lines that have not been scanned yet. Call once per frame,
  * before the CPU runs, for correct raster-split rendering. */
 void v9938_frame_start(V9938 *vdp);
+
+/* Enable machine-driven incremental command execution. Direct device users
+ * leave this off and keep immediate command semantics; the MSX machine turns
+ * it on so commands advance with the emulated beam. */
+void v9938_set_timing_mode(V9938 *vdp, int enabled);
 
 /* Report the CPU's position inside the frame (elapsed/frame in master ticks)
  * so register writes can be attributed to the raster line being scanned.

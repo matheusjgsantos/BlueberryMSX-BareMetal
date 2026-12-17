@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # hwlab - local driver for the BlueberryMSX-BareMetal hardware lab.
 #
-# Runs on the dev machine; drives the lab host (asus-c433t.local) over
+# Runs on the dev machine; drives the lab host (lattepanda.local) over
 # non-interactive SSH and pulls evidence into the repository under
 # test-images/hwlab-runs/<timestamp>-<label>/.
 #
@@ -11,6 +11,7 @@
 #   rpiboot [--timeout N]         expose the CM SD card as USB mass storage
 #   serial [opts]                 passive UART capture + boot-milestone oracle
 #   control --command CMD         send one command over CP2102 UART/CDC-ACM
+#   relay --command CMD           control lattepanda Arduino relays (A2/A5)
 #   shot [opts]                   one HDMI frame
 #   record [opts]                 short HDMI recording
 #   flash --image IMG --port DEV  Circle serial-bootloader transfer (explicit)
@@ -22,13 +23,13 @@
 #                                 board reset (identifies UART vs SLAVE roles)
 #
 # Environment:
-#   HWLAB_HOST   SSH destination (default matheusjgsantos@asus-c433t.local)
+#   HWLAB_HOST   SSH destination (default matheusjgsantos@lattepanda.local)
 #
 # Safety: flash requires an explicit --port; nothing here publishes releases
 # or writes to SD cards. See tools/hwlab/README.md.
 set -euo pipefail
 
-HOST="${HWLAB_HOST:-matheusjgsantos@asus-c433t.local}"
+HOST="${HWLAB_HOST:-matheusjgsantos@lattepanda.local}"
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15)
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
@@ -38,6 +39,7 @@ AGENT="$HERE/hwlab_agent.py"
 # Stable device names (USB by-id; survive renumbering of ttyUSB*/video*).
 UART_PORT="/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0"
 AUX_PORT="/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"
+RELAY_PORT="/dev/serial/by-id/usb-Arduino_LLC_Arduino_Micro-if00"
 VIDEO_DEV="/dev/v4l/by-id/usb-MACROSILICON_HD31_video-video-index0"
 
 rssh() { ssh "${SSH_OPTS[@]}" "$HOST" "$@"; }
@@ -58,7 +60,9 @@ run_remote() {
     run_dir="$RUNS/$base"
     mkdir -p "$run_dir"
     push
-    rssh "python3 hwlab/hwlab_agent.py $* --out hwlab/runs/$base" \
+    local quoted
+    quoted="$(printf '%q ' "$@")"
+    rssh "python3 hwlab/hwlab_agent.py $quoted --out hwlab/runs/$base" \
         > "$run_dir/agent-stdout.json" || true
     scp "${SSH_OPTS[@]}" "$HOST:hwlab/runs/${base}.*" "$run_dir/" >/dev/null 2>&1 || true
     echo "$run_dir"
@@ -123,7 +127,7 @@ serial)
     echo "evidence: $run_dir"
     ;;
 control)
-    port="/dev/ttyACM0"; baud=115200; timeout=3; command=""
+    port="$UART_PORT"; baud=115200; timeout=3; command=""
     while [ $# -gt 0 ]; do
         case "$1" in
         --port) port="$2"; shift 2 ;;
@@ -134,11 +138,27 @@ control)
         esac
     done
     [ -n "$command" ] || {
-        echo "usage: hwlab control --command 'PING|STATUS|KEY SPACE|TYPE RUN' [--port /dev/ttyACM0]" >&2
+        echo "usage: hwlab control --command 'PING|STATUS|KEY SPACE|TYPE RUN' [--port $UART_PORT]" >&2
         exit 1; }
     push
     command_b64="$(printf '%s' "$command" | base64 -w0)"
     rssh "python3 hwlab/hwlab_agent.py control --port '$port' --baud $baud --timeout $timeout --command-b64 '$command_b64'"
+    ;;
+relay)
+    port="$RELAY_PORT"; baud=115200; timeout=3; command=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        --port) port="$2"; shift 2 ;;
+        --baud) baud="$2"; shift 2 ;;
+        --timeout) timeout="$2"; shift 2 ;;
+        --command) command="$2"; shift 2 ;;
+        *) command="$*"; break ;;
+        esac
+    done
+    [ -n "$command" ] || command="STATUS"
+    push
+    command_b64="$(printf '%s' "$command" | base64 -w0)"
+    rssh "python3 hwlab/hwlab_agent.py relay --port '$port' --baud $baud --timeout $timeout --command-b64 '$command_b64'"
     ;;
 shot|record)
     device="$VIDEO_DEV"; size="1280x720"; seconds=10; label="$cmd"; warmup=20
@@ -206,7 +226,7 @@ provision)
             sleep 1
         done
         [ "$ready" = 1 ] || {
-            echo "rpiboot did not expose the card; connect the normal SLAVE cable and power-cycle" >&2
+            echo "rpiboot did not expose the card; enable the SLAVE relay (Arduino A5) and power-cycle with A2" >&2
             exit 1; }
     fi
     rssh "mkdir -p hwlab/staging"
@@ -228,8 +248,8 @@ provision)
         data_pairs+=(--data-pair "hwlab/staging/$name:$name")
     done
     rssh "python3 hwlab/hwlab_agent.py card-provision ${boot_pairs[*]} ${data_pairs[*]}"
-    echo "Provisioning complete. Disconnect SLAVE and power-cycle to boot;"
-    echo "then use: hwlab serial / control --port /dev/ttyUSB0 / shot"
+    echo "Provisioning complete. Disable the SLAVE relay (Arduino A5), then power-cycle"
+    echo "with Arduino A2 to boot; then use: hwlab serial / control --port '$UART_PORT' / shot"
     ;;
 deploy)
     pairs=()
@@ -336,6 +356,6 @@ reset-capture)
     echo "evidence: $run_dir"
     ;;
 help|*)
-    sed -n '2,29p' "$0"
+    sed -n '2,31p' "$0"
     ;;
 esac

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Hardware-lab agent for BlueberryMSX-BareMetal.
 
-Runs ON the lab host (asus-c433t.local, Intel x86_64) next to the Waveshare
+Runs ON the lab host (currently lattepanda.local) next to the Waveshare
 CM board. The local wrapper (tools/hwlab/hwlab) pushes this file over SSH,
 invokes one command per run and pulls the artifacts back into the repository.
 
@@ -314,12 +314,66 @@ def cmd_control(args):
         ser.close()
 
 
+def cmd_relay(args):
+    """Send one command to the lattepanda Arduino relay controller."""
+    command = args.command or "STATUS"
+    if args.command_b64:
+        try:
+            command = base64.b64decode(args.command_b64, validate=True).decode("ascii")
+        except Exception as exc:
+            die("invalid base64 relay command: %s" % exc)
+    command = command.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9 ]{1,31}", command):
+        die("relay command must be 1..31 ASCII letters, digits or spaces",
+            command=command)
+    try:
+        # Opening the Arduino USB CDC port resets the board; give the sketch
+        # time to come back and discard its unsolicited READY line.
+        ser = SerialPort(args.port, args.baud, timeout=0.1)
+    except Exception as exc:
+        die("cannot open relay port (busy, missing, or not enumerated?): %s" % exc,
+            port=args.port)
+    try:
+        time.sleep(0.6)
+        ser.reset_input_buffer()
+        ser.write(command.encode("ascii") + b"\r\n")
+        ser.flush()
+        response = b""
+        line = ""
+        deadline = time.monotonic() + args.timeout
+        while time.monotonic() < deadline:
+            chunk = ser.read(256)
+            if not chunk:
+                continue
+            response += chunk
+            while b"\n" in response:
+                candidate, response = response.split(b"\n", 1)
+                candidate = candidate.rstrip(b"\r")
+                if candidate.startswith(b"+") or candidate.startswith(b"-ERR"):
+                    line = candidate.decode("utf-8", "replace")
+                    break
+            if line:
+                break
+        if not line:
+            die("no relay response before timeout", port=args.port,
+                command=command, timeout_s=args.timeout,
+                received=response.decode("utf-8", "replace")[-200:])
+        emit({"ok": not line.startswith("-"), "port": args.port,
+              "command": command, "response": line})
+    finally:
+        ser.close()
+
+
 def _ffmpeg(args, extra):
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error",
            "-f", "v4l2", "-input_format", "mjpeg",
            "-video_size", args.size, "-framerate", "30",
            "-i", args.device] + extra + ["-y", args.out]
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    # The recorder also uses this helper; allow the requested duration to
+    # elapse before the subprocess watchdog fires (it used to time out at
+    # exactly 120 s for a 120 s recording).
+    timeout = max(120, int(getattr(args, "seconds", 0)) + 30)
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     if proc.returncode != 0:
         die("ffmpeg failed (device busy?): %s" % proc.stderr.strip(),
             device=args.device)
@@ -723,6 +777,14 @@ def main():
     p.add_argument("--command")
     p.add_argument("--command-b64")
 
+    p = sub.add_parser("relay")
+    p.add_argument("--port",
+                   default="/dev/serial/by-id/usb-Arduino_LLC_Arduino_Micro-if00")
+    p.add_argument("--baud", type=int, default=115200)
+    p.add_argument("--timeout", type=float, default=3.0)
+    p.add_argument("--command")
+    p.add_argument("--command-b64")
+
     p = sub.add_parser("shot")
     p.add_argument("--device", default="/dev/video0")
     p.add_argument("--size", default="1280x720")
@@ -754,7 +816,7 @@ def main():
 
     args = ap.parse_args()
     {"discover": cmd_discover, "serial": cmd_serial, "control": cmd_control,
-     "shot": cmd_shot,
+     "relay": cmd_relay, "shot": cmd_shot,
      "record": cmd_record, "flash": cmd_flash, "flash-ihex": cmd_flash_ihex,
      "card-inspect": cmd_card_inspect, "card-deploy": cmd_card_deploy,
      "card-provision": cmd_card_provision}[args.cmd](args)

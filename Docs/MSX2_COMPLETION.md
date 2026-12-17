@@ -42,9 +42,20 @@ Current implementation: `v9938_render()` reports 192/212 active rows for
 SCREEN 4-8 and scans out the native horizontal dot count: 512 for SCREEN 6/7
 and TEXT2, 256 for the other modes. Callers allocate
 `V9938_MAX_DISPLAY_WIDTH` x `V9938_MAX_DISPLAY_LINES`, the app scales the
-complete source to the physical framebuffer, and the frame dump hook, periodic
-PPM and ALT+F10 capture all write the real width and height. There is no crop,
+complete source into a centered 4:3 active rectangle (black letterbox borders
+on wider/taller framebuffers) and the frame dump hook, periodic PPM and
+ALT+F10 capture all write the real width and height. There is no crop,
 downsample or source-side resampling. The `.VDS` binary format is unchanged.
+Hardware verification on 2026-12-17 (HD31, 640x480) used the lab
+`tools/hwlab/uart-dev/config.txt` (`hdmi_group=1`, `hdmi_mode=1`,
+`disable_overscan=1`) and `cmdline.txt` (`usbmode=host width=640 height=480`).
+The C-BIOS logo and menu both fill 640x480 without the earlier shifted/cropped
+geometry, and a 10-second final capture was stable (`VIDEO ready=1 fb=640x480
+pitch=1280 depth=16 blit=1`). Evidence:
+`test-images/hwlab-runs/20261217T023037Z-work-sd-final-verify/` and the
+fresh-boot transition capture `20261217T022152Z-cbios-logo-transition-640/`.
+A stable-SD A/B capture (`20261217T022556Z-stable-sd-logo-transition/`) showed
+large margins/non-full-frame geometry on the old card, confirming the fix.
 Legacy-mode output remains 256x192. Legacy SCREEN 1-3 now uses the V9938
 programmable palette and per-raster register state through a TMS9918
 single-line renderer, rather than an end-of-frame snapshot and the fixed MSX1
@@ -169,9 +180,16 @@ cross-checked against `VDPCmdEngine.cc` (`executeSrch`, `executeLine`):
   ends the search, and publishes the result X in S#8/S#9 (`0xFE | bit 8`)
   instead of writing R#32/R#33. Reading S#9 resets BD.
 
-The remaining command-engine gap is incremental execution: commands still run
-to completion on the CPU write that starts them, so CE duration, TR
-backpressure and display/sprite contention are not yet time-driven.
+The command engine now also has a machine-timed incremental path. When the MSX
+machine enables VDP timing, commands start with CE set and advance a budgeted
+number of bytes/pixels per emulated master tick from `v9938_set_frame_time`;
+the budget model uses the display/sprite timing table, so active display and
+sprites slow command progress. CPU->VDP (LMMC/HMMC) and VRAM->CPU (LMCM)
+transfers wait for TR before each datum, and CMD=0 aborts an active command.
+Direct `v9938_create()` users keep the immediate semantics used by the device
+unit tests. `host-test/vdp_incremental_command_test.c` covers HMMM,
+HMMC/LMCM backpressure, POINT/PSET/SRCH/LINE, LMMV/LMMM, HMMV/YMMM, abort
+and sprite/display contention.
 
 ## Mandatory release blockers
 
@@ -255,8 +273,18 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       CL (R#44) as well as S#7, and an S#7 read clears TR. R#46 reads LO plus
       CM while a transfer is active and LO after completion/abort; CMD=0
       aborts the active command. Host-tested; hardware verification pending.
-- [ ] Incremental time-driven execution with CE/TR/backpressure, display and
+- [x] Incremental time-driven execution with CE/TR/backpressure, display and
       sprite contention; delaying CE after instantaneous writes is insufficient.
+      The MSX machine enables a timing mode in the V9938: command start sets CE
+      and queues work, and `v9938_set_frame_time()` advances a master-tick
+      budget. Byte commands use the VDP timing table (92/136/92/97 cycles per
+      byte) with sprite/display contention, pixel commands scale by
+      pixels-per-byte, CPU transfers wait for TR, and CMD=0 aborts.
+      `host-test/vdp_incremental_command_test.c` covers HMMM, HMMC/LMCM
+      backpressure, POINT/PSET/SRCH/LINE, LMMV/LMMM, HMMV/YMMM and abort;
+      direct `v9938_create()` tests keep immediate semantics. The HMMM path
+      was hardware-verified on the timed image (see below); the other opcodes
+      are host-tested only.
 - [x] S#0 F latch independent of IE0; enable changes recompute interrupt line.
       F now latches even with IE0 off, and writes to R#0/R#1 recompute the
       shared INT line from F/IE0 and the line latch/IE1. Host-tested;
@@ -338,6 +366,7 @@ Run the cheapest device checks before app builds:
 ```sh
 bash host-test/run_v9938_test.sh
 bash host-test/run_vdp_test_rom_test.sh
+sh host-test/run_vdp_advanced_test_rom_test.sh
 sh host-test/run_msx2_mapper_test.sh
 sh host-test/run_msx2_rtc_test.sh
 gcc -O1 -Wall -Wextra -Isrc/app host-test/framebuffer_blit_test.c \
@@ -369,6 +398,100 @@ both Pi 3 and Pi 4 before release. Keep host, emulator-reference and hardware
 results separate in reports.
 
 ## Verification record
+
+### 2026-12-15 (lattepanda setup and first MSX2 provisioning; hardware verification incomplete)
+
+- The remote lab host moved to `matheusjgsantos@lattepanda.local`.
+  `tools/hwlab/hwlab` now uses that SSH destination by default and
+  `HWLAB_HOST` still overrides it. Non-interactive SSH from the development
+  harness succeeds on Arch Linux x86_64, kernel `6.18.67-1-lts`. Installed
+  `python`, `python-pyserial`, `ffmpeg`, `v4l-utils`, `mtools`, `git`, `make`,
+  `gcc`, `libusb`, `pkgconf`, `usbutils` and `python-pyusb` via `sudo pacman`.
+  Built `~/usbboot/rpiboot` (upstream commit `7def881b`) and symlinked it to
+  `/usr/local/bin/rpiboot`. Added `/etc/udev/rules.d/99-msx-lab.rules` for the
+  boot ROM, USB mass storage and CP2102, and added the user to `video`.
+- Relay control moved to the command-controlled
+  `tools/hwlab/relay/control_relay.ino` (active-low, both relays forced OFF at
+  boot). The user corrected the physical mapping on 2026-12-15: **A2 = board
+  power, A5 = SLAVE USB**. `SLAVE`/`POWER` and `A2`/`A5` aliases now match.
+  A `PINS` command reads the actual pin levels directly and verified
+  `A2=HIGH A5=HIGH` when off, `SLAVE ON` changes only A5 to LOW, and the
+  regular-boot state is `A2=LOW A5=HIGH`.
+- Fixed two lab-tool bugs: `hwlab serial --until` now preserves multi-word
+  regexes, and `hwlab control` now defaults to the CP2102 UART rather than
+  `/dev/ttyACM0` (the Arduino). `tools/hwlab/hwlab` help text and docs were
+  updated with the corrected relay mapping and provisioning sequence.
+- Initial `rpiboot` attempts through the managed USB hub saw `BCM2710 Boot`
+  but failed the first bootcode bulk write (`Failed to read correct length,
+  returned 0`; 512-byte and slow/chunked variants also failed). The user
+  removed the managed hub and connected the board directly to the lattepanda:
+  `rpiboot` then completed `Sending bootcode.bin`, `Second stage boot server
+  done`, and exposed `/dev/sda` with `MSXBOOT`/`MSXDATA`. This is host USB
+  topology evidence, not an emulator result. The 512-byte experimental
+  `LIBUSB_MAX_TRANSFER` patch was reverted to the upstream 16 KiB value.
+- Explicit `hwlab provision` wrote the current image, config, cmdline, dev
+  `msx.ini` and all four VDP test ROMs. `src/app/msx.img` is 593,896 bytes,
+  SHA-256 `5b2226aae8b58f6871639bb8901d8b3a3f859d71841cae9730d6e912810ee938`,
+  matching commit `4d84150`. `ROM VDP_BLOCKS.ROM`, `ROM VDP_SPLIT_BLOCKS.ROM`
+  and `ROM VDP_LEGACY.ROM` all returned `+OK loading ROM` and reset to
+  `cart=ROM FROM FILE`; the split ROM reached `R0=00 R1=60 R2=06 R3=80 R4=00
+  R9=80 R19=64 R23=00` with a live framebuffer (`machine=1`, increasing frame
+  counter).
+- Runtime control over the directly connected CP2102 works:
+  `+PONG blueberrymsx`, `STATUS` advances frames, `VDP` reports the expected
+  test state and `VIDEO` reports `ready=1`, `fb=800x480`, non-zero framebuffer
+  hashes. The release 720p config (`hdmi_group=1`, `hdmi_mode=4`) produced a
+  blinking picture on a directly attached monitor and a flat black HD31
+  capture; `config_hdmi_boost=7` did not change it. This is **not** a proven
+  VDP regression: deploying the known-good
+  `test-images/2026-11-15-capture-path-fix/msx-pi3.img` (SHA-256
+  `788c2bc643403e068318e4dc9c453915420f3d7a7ab2a0d5aaf3518bf98d96d5`)
+  also blinked at 720p. The 720p mode is therefore a lab/display-path issue
+  and remains open.
+- With the same current image, a 640x480 config (`hdmi_group=1`,
+  `hdmi_mode=1`) is stable and HD31 captures it. The split bundle
+  `test-images/hwlab-runs/20261215T115848Z-hw-vdp-split-blocks-vga/` (see
+  `MANIFEST.txt` and `split-report.txt`) has VDP `R0=00 R1=60 R2=06 R3=80
+  R4=00 R9=80 R19=64 R23=00`, `VIDEO ready=1`, green captured rows
+  101-345 and red rows 347-617 at 1280x720. Mapping the active 212-line area
+  gives a split at source line 100.94 (the earlier hardware-verified capture
+  measures 100.56), so this is a **hardware PASS for green source rows 0-99
+  and red rows 100-191** on the current image. It is not a claim that 720p is
+  stable or that interlace/512-dot/command/sprite/RTC/mapper tranches are
+  hardware-complete. A second directly attached display subsequently showed
+  the picture correctly, so the 720p problem is specific to the first
+  display/HD31 path, not a general emulator failure.
+- Added `make_vdp_advanced_test_rom.py` and host-test
+  `vdp_advanced_test_rom_test.c` for 512-dot, interlace and command cases.
+  `sh host-test/run_vdp_advanced_test_rom_test.sh` and its ASan/UBSan variant
+  pass, as does the existing `run_vdp_test_rom_test.sh`.
+- 512-dot hardware PASS: `test-images/hwlab-runs/20261215T232010Z-hw-vdp-512-final/`
+  (`MANIFEST.txt`, `report.txt`) shows SCREEN 6 `R0=08 R1=40 R9=80` and the
+  completion marker `PEEK C100=A5`; the HD31 capture contains all eight
+  64-dot bands in K/G/R/W/K/G/R/W/K order with 142-144 px non-black band
+  widths, not a folded 256-dot image.
+- Interlace hardware PASS: `test-images/hwlab-runs/20261215T231911Z-hw-vdp-interlace-1/`
+  has `R9=8C`, `PEEK C100=01` (even seen), `PEEK C101=01` (odd seen),
+  `PEEK C103=93` (147 EO transitions), and four consecutive captures with
+  green/green/red/green content, proving the even/odd page alternates.
+- Command-engine hardware PASS: `test-images/hwlab-runs/20261215T232035Z-hw-vdp-command-final/`
+  (`MANIFEST.txt`, `report.txt`) shows the HMMM destination rectangle at
+  captured rows 236-279, matching the source rows 155-198 in X/size; the
+  completion marker is `PEEK C100=A5`.
+- Rebuilt the Pi 3 app after the timed-command tranche:
+  `make -C src/app RASPPI=3` PASS, `msx.img` 598,376 bytes, SHA-256
+  `84979ce9232f62255f225f9184b646d68903a166a7cd631c11e7776d3c74290f`,
+  `_end=0x001b15a0 <= 0x208000`. Provisioned that image and reran the
+  hardware cases: HMMM marker `PEEK C100=A5` with the same source/destination
+  rectangles (capture `20261216T011411Z-hw-vdp-command-final-timed`), 512-dot
+  bands (`20261216T011451Z-hw-vdp-512-final-timed`), and interlace
+  `C100=C101=01`, `C103=62`. The timed HMMM path is hardware-verified.
+- These are hardware passes for the specific 512-dot, interlace and HMMM
+  cases, not blanket V9938/MSX2 completion. Sprite mode 2, other timed
+  opcodes, disk/RTC and the remaining completion gates still need their own
+  evidence. Current tree is `4d84150` plus uncommitted timed-command,
+  lab tooling/docs/test-ROM changes; the Pi 3 build above is the current
+  artifact, not a release.
 
 ### 2026-12-09
 
