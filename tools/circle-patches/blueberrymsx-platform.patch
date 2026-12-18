@@ -1,0 +1,1387 @@
+diff --git a/addon/SDCard/emmc.cpp b/addon/SDCard/emmc.cpp
+index 2e921a54..3a2cdc31 100644
+--- a/addon/SDCard/emmc.cpp
++++ b/addon/SDCard/emmc.cpp
+@@ -600,10 +600,14 @@ CEMMCDevice::CEMMCDevice (CInterruptSystem *pInterruptSystem, CTimer *pTimer, CA
+ #endif
+ }
+ 
++extern "C" void diag_uart (char c);
++
+ CEMMCDevice::~CEMMCDevice (void)
+ {
++	diag_uart ('a');
+ #ifdef USE_SDHOST
+ 	m_Host.Reset ();
++	diag_uart ('b');
+ #endif
+ 
+ 	delete m_pSCR;
+diff --git a/addon/SDCard/sdhost.cpp b/addon/SDCard/sdhost.cpp
+index 7d83ddee..b971c47e 100644
+--- a/addon/SDCard/sdhost.cpp
++++ b/addon/SDCard/sdhost.cpp
+@@ -192,12 +192,18 @@ CSDHOSTDevice::CSDHOSTDevice (CInterruptSystem *pInterruptSystem, CTimer *pTimer
+ 	}
+ }
+ 
++extern "C" void diag_uart (char c);
++
+ CSDHOSTDevice::~CSDHOSTDevice (void)
+ {
+ 	PeripheralEntry ();
+ 
++	diag_uart ('c');
++
+ 	remove ();
+ 
++	diag_uart ('d');
++
+ 	PeripheralExit ();
+ 
+ 	m_pTimer = 0;
+diff --git a/boot/armstub/Makefile b/boot/armstub/Makefile
+index 7d53f484..0e086e53 100644
+--- a/boot/armstub/Makefile
++++ b/boot/armstub/Makefile
+@@ -2,7 +2,8 @@
+ -include ../../Config2.mk
+ 
+ PREFIX ?= arm-none-eabi-
+-PREFIX64 ?= aarch64-none-elf-
++#PREFIX64 ?= aarch64-none-elf-
++PREFIX64 ?= aarch64-linux-gnu-
+ 
+ TARGET = armstub7-rpi4
+ TARGET64 = armstub8-rpi4
+diff --git a/configure b/configure
+index f60d7769..881f4228 100755
+--- a/configure
++++ b/configure
+@@ -38,7 +38,8 @@ cd "${BASH_SOURCE%/*}" || exit 1
+ TOPDIR="$PWD"
+ 
+ RASPPI=1
+-PREFIX=arm-none-eabi-
++#`PREFIX=arm-none-eabi-
++PREFIX=/usr/bin/arm-none-eabi-
+ MULTICORE=0
+ REALTIME=0
+ KEYMAP=
+diff --git a/include/circle/fs/fat/fatdir.h b/include/circle/fs/fat/fatdir.h
+index dd102d86..23c5d980 100644
+--- a/include/circle/fs/fat/fatdir.h
++++ b/include/circle/fs/fat/fatdir.h
+@@ -40,11 +40,41 @@ public:
+ 	boolean FindFirst (TDirentry *pEntry, TFindCurrentEntry *pCurrentEntry);
+ 	boolean FindNext (TDirentry *pEntry, TFindCurrentEntry *pCurrentEntry);
+ 
++	// Stateless directory listing for a file browser. Returns the nIndex-th
++	// (0-based) entry of directory pDirPath (NULL or "" or "/" = root).
++	// pName receives the long (VFAT) name, or the 8.3 name when there is no
++	// LFN. Directory entries are included (*pbDirectory set). "." and ".."
++	// are skipped. Returns TRUE when an entry was found.
++	boolean ListDir (const char *pDirPath, unsigned nIndex,
++			 char *pName, unsigned nNameLen,
++			 unsigned *pnSize, boolean *pbDirectory);
++
+ 	static unsigned Time2FAT (unsigned nTime);	// returns FAT time (date << 16 | time)
+ 
+ private:
++	// Search one directory. nStartCluster is the first cluster of a
++	// subdirectory (ignored for the root). bRoot selects the FAT16 fixed
++	// root area / the FAT32 root cluster. bDirectory selects directory
++	// entries, otherwise regular file entries are matched.
++	TFATDirectoryEntry *GetEntryIn (const char *pName, unsigned nStartCluster,
++					boolean bRoot, boolean bDirectory);
++
++	// Create one entry in one directory. nStartCluster is the first cluster
++	// of a subdirectory (ignored for the root). bRoot selects the FAT16
++	// fixed root area / the FAT32 root cluster.
++	TFATDirectoryEntry *CreateEntryIn (const char *pName, unsigned nStartCluster,
++					   boolean bRoot);
++
++	// Resolve a directory path to its start cluster. pDirPath NULL/""/"/"
++	// selects the root (*pbRoot TRUE). Returns FALSE when the path does not
++	// resolve to a directory.
++	boolean ResolveDir (const char *pDirPath, unsigned *pnStartCluster,
++			    boolean *pbRoot);
++
+ 	static boolean Name2FAT (const char *pName, char *pFATName);
+ 	static void FAT2Name (const char *pFATName, char *pName);
++	static void GetLongNameChars (const TFATDirectoryEntry *pEntry, char *pChars);
++	static boolean NameMatches (const char *pName, const char *pPattern);
+ 
+ private:
+ 	CFATCache *m_pCache;
+diff --git a/include/circle/fs/fat/fatfs.h b/include/circle/fs/fat/fatfs.h
+index 194e74d7..827fb5f7 100644
+--- a/include/circle/fs/fat/fatfs.h
++++ b/include/circle/fs/fat/fatfs.h
+@@ -94,6 +94,22 @@ public:
+ 	*/
+ 	unsigned RootFindNext (TDirentry *pEntry, TFindCurrentEntry *pCurrentEntry);
+ 
++	/*
++	* List a directory entry by index (stateless, for a file browser).
++	*
++	* Params:  pDirPath	Directory path ("", "/" or NULL = root)
++	*          nIndex	0-based entry index
++	*          pName	Buffer for the (long) name
++	*          nNameLen	Size of pName (including terminator)
++	*          pnSize	Receives the file size (may be NULL)
++	*          pbDirectory	Receives TRUE for a subdirectory (may be NULL)
++	* Returns: != 0	Entry found
++	*	    0		No such entry
++	*/
++	boolean ListDir (const char *pDirPath, unsigned nIndex,
++			 char *pName, unsigned nNameLen,
++			 unsigned *pnSize, boolean *pbDirectory);
++
+ 	/*
+ 	* Open file for read
+ 	*
+diff --git a/include/circle/fs/fsdef.h b/include/circle/fs/fsdef.h
+index 82b5bb68..6c6d5248 100644
+--- a/include/circle/fs/fsdef.h
++++ b/include/circle/fs/fsdef.h
+@@ -24,7 +24,9 @@
+ #define FS_BLOCK_MASK	(FS_BLOCK_SIZE-1)
+ #define FS_BLOCK_SHIFT	9
+ 
+-#define FS_TITLE_LEN	12				// maximum of all file systems
++#define FS_TITLE_LEN	255				// maximum of all file systems
++							// (must hold a relative path with
++							// subdirectories in the FAT driver)
+ 
+ struct TDirentry					// for directory listing
+ {
+diff --git a/include/circle/sysconfig.h b/include/circle/sysconfig.h
+index 566e6eb7..32afd0a8 100644
+--- a/include/circle/sysconfig.h
++++ b/include/circle/sysconfig.h
+@@ -155,7 +155,7 @@
+ // single core applications, because this may slow down the system
+ // because multiple cores may compete for bus time without use.
+ 
+-//#define ARM_ALLOW_MULTI_CORE
++#define ARM_ALLOW_MULTI_CORE
+ 
+ #endif
+ 
+diff --git a/lib/chainboot.cpp b/lib/chainboot.cpp
+index 32e2e512..497a6119 100644
+--- a/lib/chainboot.cpp
++++ b/lib/chainboot.cpp
+@@ -23,6 +23,8 @@
+ #include <circle/util.h>
+ #include <assert.h>
+ 
++extern "C" void diag_uart (char c);
++
+ typedef void TKernelStart (void);
+ typedef void TChainBootStub (const void *, size_t);
+ 
+@@ -34,6 +36,8 @@ static void ChainBootStub (const void *pKernelImage, size_t nKernelSize) MAXOPT;
+ #define STUB_MAX_SIZE	0x400
+ static void ChainBootStub (const void *pKernelImage, size_t nKernelSize)
+ {
++	diag_uart ('P');		// stub entered (old .text still intact)
++
+ 	// copy the new kernel image over the old one
+ 	const u32 *pSrc = (const u32 *) pKernelImage;
+ 	u32 *pDest = (u32 *) MEM_KERNEL_START;
+@@ -46,6 +50,20 @@ static void ChainBootStub (const void *pKernelImage, size_t nKernelSize)
+ 		*pDest++ = *pSrc++;
+ 	}
+ 
++	// clean the new image out of the data cache so that instruction
++	// fetches see it (I/D caches are not coherent on ARMv7-A)
++	u32 *pClean = (u32 *) MEM_KERNEL_START;
++	asm volatile (
++		"1:\n\t"
++		"mcr     p15, 0, %[a], c7, c10, 1\n\t"
++		"add     %[a], %[a], #64\n\t"
++		"cmp     %[a], %[e]\n\t"
++		"bcc     1b\n\t"
++		"dsb\n\t"
++		: [a] "+r" (pClean)
++		: [e] "r" (pDest)
++		: "memory");
++
+ 	// all implemented as macros (must not call into overwritten code)
+ 	InvalidateInstructionCache ();
+ #if AARCH == 32
+@@ -54,6 +72,17 @@ static void ChainBootStub (const void *pKernelImage, size_t nKernelSize)
+ 	DataSyncBarrier ();
+ 	InstructionSyncBarrier ();
+ 
++	// probe must be inline here (diag_uart was just overwritten)
++	asm volatile (
++		"ldr     r6, =0x3F201018\n\t"
++		"mov     r5, #'Q'\n\t"
++		"2:  ldrb    r4, [r6]\n\t"
++		"tst     r4, #0x20\n\t"
++		"bne     2b\n\t"
++		"ldr     r6, =0x3F201028\n\t"
++		"strb    r5, [r6]\n\t"
++		::: "r4", "r5", "r6", "memory");
++
+ 	TKernelStart *pKernelStart = (TKernelStart *) MEM_KERNEL_START;
+ 	(*pKernelStart) ();
+ }
+@@ -91,6 +120,8 @@ void DoChainBoot (void)
+ 	asm volatile ("hvc #0");		// return to EL2h mode
+ #endif
+ 
++	diag_uart ('N');		// chain boot starting
++
+ 	// must not use stack from here on
+ 
+ 	// jump to ChainBootStub()
+diff --git a/lib/device.cpp b/lib/device.cpp
+index 194703f2..9da1a9e6 100644
+--- a/lib/device.cpp
++++ b/lib/device.cpp
+@@ -20,6 +20,8 @@
+ #include <circle/device.h>
+ #include <assert.h>
+ 
++extern "C" void diag_uart (char c);
++
+ struct TRemovedHandlerEntry
+ {
+ 	TDeviceRemovedHandler *pHandler;
+@@ -39,6 +41,8 @@ CDevice::CDevice (CDevice *pParent)
+ 
+ CDevice::~CDevice (void)
+ {
++	diag_uart ('l');
++
+ 	TPtrListElement *pElement;
+ 	while ((pElement = m_RemovedHandlerList.GetFirst ()) != 0)
+ 	{
+diff --git a/lib/fs/fat/fatdir.cpp b/lib/fs/fat/fatdir.cpp
+index eb88f222..519cbb76 100644
+--- a/lib/fs/fat/fatdir.cpp
++++ b/lib/fs/fat/fatdir.cpp
+@@ -41,32 +41,97 @@ TFATDirectoryEntry *CFATDirectory::GetEntry (const char *pName)
+ {
+ 	assert (pName != 0);
+ 
+-	char FATName[FAT_DIR_NAME_LENGTH];
+-	if (!Name2FAT (pName, FATName))
++	// A path may contain subdirectories separated by '/'. Resolve the
++	// directory components (the C-BIOS ROMs live in BIOS/ on the data
++	// partition) and return the final entry. Paths without '/' are searched
++	// in the root directory, which is the common fast path.
++	const char *pSlash = strchr (pName, '/');
++	if (pSlash == 0)
++	{
++		return GetEntryIn (pName, 0, TRUE, FALSE);
++	}
++
++	char Path[256];
++	if (strlen (pName) >= sizeof Path)
+ 	{
+ 		return 0;
+ 	}
+-	
++	strncpy (Path, pName, sizeof Path - 1);
++	Path[sizeof Path - 1] = '\0';
++
++	boolean bRoot = TRUE;
++	unsigned nStartCluster = 0;
++
++	char *pComponent = Path;
++	while (1)
++	{
++		char *pNextSlash = strchr (pComponent, '/');
++		boolean bDirectory = pNextSlash != 0;
++		if (bDirectory)
++		{
++			*pNextSlash = '\0';
++		}
++
++		TFATDirectoryEntry *pEntry = GetEntryIn (pComponent, nStartCluster,
++							 bRoot, bDirectory);
++		if (pEntry == 0)
++		{
++			return 0;
++		}
++
++		if (!bDirectory)
++		{
++			return pEntry;
++		}
++
++		nStartCluster =   (unsigned) pEntry->nFirstClusterHigh << 16
++				| pEntry->nFirstClusterLow;
++
++		FreeEntry (FALSE);
++
++		bRoot = FALSE;
++		pComponent = pNextSlash + 1;
++	}
++}
++
++TFATDirectoryEntry *CFATDirectory::GetEntryIn (const char *pName, unsigned nStartCluster,
++					       boolean bRoot, boolean bDirectory)
++{
++	assert (pName != 0);
++
++	char FATName[FAT_DIR_NAME_LENGTH];
++	boolean bHaveFATName = Name2FAT (pName, FATName);
++
+ 	assert (m_pFATInfo != 0);
+ 	TFATType FATType = m_pFATInfo->GetFATType ();
+ 
++	// The FAT16 root directory is a fixed-size area, every other directory
++	// (including the FAT32 root) is stored in a cluster chain.
++	boolean bRootArea =    FATType == FAT16
++			    && bRoot;
++
+ 	unsigned nEntry = 0;
+ 
+ 	unsigned nEntriesPerCluster = 0;
+ 	unsigned nCluster = 0;
+-	if (FATType == FAT32)
++	if (!bRootArea)
+ 	{
+-		nCluster = m_pFATInfo->GetRootCluster ();
++		nCluster = bRoot ? m_pFATInfo->GetRootCluster () : nStartCluster;
+ 
+ 		nEntriesPerCluster =   m_pFATInfo->GetSectorsPerCluster ()
+ 				     * FAT_DIR_ENTRIES_PER_SECTOR;
+ 	}
+ 
++	// Accumulator for a VFAT long file name preceding the current entry
++	char LongName[256];
++	unsigned nLongNameLen = 0;
++	boolean bHaveLongName = FALSE;
++
+ 	m_Lock.Acquire ();
+ 	
+ 	while (1)
+ 	{
+-		if (FATType == FAT16)
++		if (bRootArea)
+ 		{
+ 			if (nEntry >= m_pFATInfo->GetRootEntries ())
+ 			{
+@@ -75,7 +140,7 @@ TFATDirectoryEntry *CFATDirectory::GetEntry (const char *pName)
+ 		}
+ 		else
+ 		{
+-			assert (FATType == FAT32);
++			assert (m_pFAT != 0);
+ 			if (m_pFAT->IsEOC (nCluster))
+ 			{
+ 				break;
+@@ -83,14 +148,13 @@ TFATDirectoryEntry *CFATDirectory::GetEntry (const char *pName)
+ 		}
+ 		
+ 		unsigned nSector;
+-		if (FATType == FAT16)
++		if (bRootArea)
+ 		{
+ 			nSector =   m_pFATInfo->GetFirstRootSector ()
+ 				  + nEntry / FAT_DIR_ENTRIES_PER_SECTOR;
+ 		}
+ 		else
+ 		{
+-			assert (FATType == FAT32);
+ 			nSector =   m_pFATInfo->GetFirstSector (nCluster)
+ 				  +   (nEntry % nEntriesPerCluster)
+ 				    / FAT_DIR_ENTRIES_PER_SECTOR;
+@@ -113,11 +177,67 @@ TFATDirectoryEntry *CFATDirectory::GetEntry (const char *pName)
+ 			break;
+ 		}
+ 
+-		if (   pFATEntry->Name[0] != FAT_DIR_NAME0_FREE
+-		    && !(pFATEntry->nAttributes & (FAT_DIR_ATTR_VOLUME_ID | FAT_DIR_ATTR_DIRECTORY))
+-		    && memcmp (pFATEntry->Name, FATName, FAT_DIR_NAME_LENGTH) == 0)
++		if (pFATEntry->Name[0] != FAT_DIR_NAME0_FREE)
+ 		{
+-			return pFATEntry;
++			if (   (pFATEntry->nAttributes & FAT_DIR_ATTR_LONG_NAME_MASK)
++			    == FAT_DIR_ATTR_LONG_NAME)
++			{
++				// Collect the 13 characters of a VFAT long file name
++				// part. The part with bit 6 set carries the tail, so
++				// the parts arrive in reverse order.
++				unsigned nSeq = pFATEntry->Name[0] & 0x3F;
++				if (pFATEntry->Name[0] & 0x40)
++				{
++					memset (LongName, 0, sizeof LongName);
++					nLongNameLen = 0;
++					bHaveLongName = TRUE;
++				}
++
++				if (bHaveLongName && nSeq >= 1)
++				{
++					unsigned nBase = (nSeq-1) * 13;
++					if (nBase + 13 <= sizeof LongName)
++					{
++						GetLongNameChars (pFATEntry,
++								 &LongName[nBase]);
++
++						if (nBase + 13 > nLongNameLen)
++						{
++							nLongNameLen = nBase + 13;
++						}
++					}
++				}
++			}
++			else
++			{
++				boolean bIsDir =   (pFATEntry->nAttributes
++						    & FAT_DIR_ATTR_DIRECTORY) != 0;
++				boolean bMatch = FALSE;
++
++				if (bIsDir == bDirectory)
++				{
++					if (bHaveLongName)
++					{
++						LongName[nLongNameLen < sizeof LongName
++							 ? nLongNameLen
++							 : sizeof LongName - 1] = '\0';
++						bMatch = NameMatches (LongName, pName);
++					}
++					else if (bHaveFATName)
++					{
++						bMatch = memcmp (pFATEntry->Name, FATName,
++								 FAT_DIR_NAME_LENGTH) == 0;
++					}
++				}
++
++				bHaveLongName = FALSE;
++				nLongNameLen = 0;
++
++				if (bMatch)
++				{
++					return pFATEntry;
++				}
++			}
+ 		}
+ 
+ 		m_pCache->FreeSector (m_pBuffer, 1);
+@@ -125,7 +245,7 @@ TFATDirectoryEntry *CFATDirectory::GetEntry (const char *pName)
+ 
+ 		nEntry++;
+ 
+-		if (   FATType == FAT32
++		if (   !bRootArea
+ 		    && nEntry % nEntriesPerCluster == 0)
+ 		{
+ 			assert (m_pFAT != 0);
+@@ -138,10 +258,347 @@ TFATDirectoryEntry *CFATDirectory::GetEntry (const char *pName)
+ 	return 0;
+ }
+ 
++void CFATDirectory::GetLongNameChars (const TFATDirectoryEntry *pEntry, char *pChars)
++{
++	// The 13 UTF-16 characters of a VFAT long file name entry are not
++	// contiguous. Only the low byte is used (ASCII names).
++	static const unsigned Offsets[13] =
++		{ 1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30 };
++
++	const u8 *p = (const u8 *) pEntry;
++	for (unsigned i = 0; i < 13; i++)
++	{
++		pChars[i] = (char) p[Offsets[i]];
++	}
++}
++
++boolean CFATDirectory::NameMatches (const char *pName, const char *pPattern)
++{
++	while (*pName != '\0' && *pPattern != '\0')
++	{
++		char c1 = *pName++;
++		char c2 = *pPattern++;
++
++		if ('a' <= c1 && c1 <= 'z')
++		{
++			c1 -= 'a' - 'A';
++		}
++		if ('a' <= c2 && c2 <= 'z')
++		{
++			c2 -= 'a' - 'A';
++		}
++
++		if (c1 != c2)
++		{
++			return FALSE;
++		}
++	}
++
++	return *pName == '\0' && *pPattern == '\0';
++}
++
++boolean CFATDirectory::ResolveDir (const char *pDirPath, unsigned *pnStartCluster,
++				   boolean *pbRoot)
++{
++	*pnStartCluster = 0;
++	*pbRoot = TRUE;
++
++	if (pDirPath == 0)
++	{
++		return TRUE;
++	}
++
++	const char *p = pDirPath;
++	while (*p == '/')
++	{
++		p++;
++	}
++	if (*p == '\0')
++	{
++		return TRUE;			// root
++	}
++
++	char Path[256];
++	if (strlen (p) >= sizeof Path)
++	{
++		return FALSE;
++	}
++	strncpy (Path, p, sizeof Path - 1);
++	Path[sizeof Path - 1] = '\0';
++
++	boolean bRoot = TRUE;
++	unsigned nStartCluster = 0;
++
++	char *pComponent = Path;
++	while (*pComponent != '\0')
++	{
++		char *pSlash = strchr (pComponent, '/');
++		if (pSlash != 0)
++		{
++			*pSlash = '\0';
++		}
++
++		if (*pComponent != '\0')
++		{
++			TFATDirectoryEntry *pEntry = GetEntryIn (pComponent,
++								 nStartCluster,
++								 bRoot, TRUE);
++			if (pEntry == 0)
++			{
++				return FALSE;
++			}
++
++			nStartCluster =   (unsigned) pEntry->nFirstClusterHigh << 16
++					| pEntry->nFirstClusterLow;
++
++			FreeEntry (FALSE);
++
++			bRoot = FALSE;
++		}
++
++		if (pSlash == 0)
++		{
++			break;
++		}
++		pComponent = pSlash + 1;
++	}
++
++	*pnStartCluster = nStartCluster;
++	*pbRoot = bRoot;
++	return TRUE;
++}
++
++boolean CFATDirectory::ListDir (const char *pDirPath, unsigned nIndex,
++				char *pName, unsigned nNameLen,
++				unsigned *pnSize, boolean *pbDirectory)
++{
++	assert (pName != 0);
++	assert (nNameLen > 0);
++
++	unsigned nStartCluster = 0;
++	boolean bRoot = TRUE;
++	if (!ResolveDir (pDirPath, &nStartCluster, &bRoot))
++	{
++		return FALSE;
++	}
++
++	assert (m_pFATInfo != 0);
++	TFATType FATType = m_pFATInfo->GetFATType ();
++	boolean bRootArea = FATType == FAT16 && bRoot;
++
++	unsigned nEntriesPerCluster = 0;
++	unsigned nCluster = 0;
++	if (!bRootArea)
++	{
++		nCluster = bRoot ? m_pFATInfo->GetRootCluster () : nStartCluster;
++		nEntriesPerCluster =   m_pFATInfo->GetSectorsPerCluster ()
++				     * FAT_DIR_ENTRIES_PER_SECTOR;
++	}
++
++	unsigned nEntry = 0;
++	unsigned nSeen = 0;
++
++	char LongName[256];
++	unsigned nLongNameLen = 0;
++	boolean bHaveLongName = FALSE;
++
++	m_Lock.Acquire ();
++
++	while (1)
++	{
++		if (bRootArea)
++		{
++			if (nEntry >= m_pFATInfo->GetRootEntries ())
++			{
++				break;
++			}
++		}
++		else
++		{
++			assert (m_pFAT != 0);
++			if (m_pFAT->IsEOC (nCluster))
++			{
++				break;
++			}
++		}
++
++		unsigned nSector;
++		if (bRootArea)
++		{
++			nSector =   m_pFATInfo->GetFirstRootSector ()
++				  + nEntry / FAT_DIR_ENTRIES_PER_SECTOR;
++		}
++		else
++		{
++			nSector =   m_pFATInfo->GetFirstSector (nCluster)
++				  +   (nEntry % nEntriesPerCluster)
++				    / FAT_DIR_ENTRIES_PER_SECTOR;
++		}
++
++		assert (m_pCache != 0);
++		TFATBuffer *pBuffer = m_pCache->GetSector (nSector, 0);
++		assert (pBuffer != 0);
++
++		unsigned nOffset = (nEntry * FAT_DIR_ENTRY_SIZE) % FAT_SECTOR_SIZE;
++		TFATDirectoryEntry *pFATEntry = (TFATDirectoryEntry *) &pBuffer->Data[nOffset];
++
++		if (pFATEntry->Name[0] == FAT_DIR_NAME0_LAST)
++		{
++			m_pCache->FreeSector (pBuffer, 1);
++			break;
++		}
++
++		if (pFATEntry->Name[0] != FAT_DIR_NAME0_FREE)
++		{
++			if (   (pFATEntry->nAttributes & FAT_DIR_ATTR_LONG_NAME_MASK)
++			    == FAT_DIR_ATTR_LONG_NAME)
++			{
++				unsigned nSeq = pFATEntry->Name[0] & 0x3F;
++				if (pFATEntry->Name[0] & 0x40)
++				{
++					memset (LongName, 0, sizeof LongName);
++					nLongNameLen = 0;
++					bHaveLongName = TRUE;
++				}
++
++				if (bHaveLongName && nSeq >= 1)
++				{
++					unsigned nBase = (nSeq-1) * 13;
++					if (nBase + 13 <= sizeof LongName)
++					{
++						GetLongNameChars (pFATEntry,
++								 &LongName[nBase]);
++
++						if (nBase + 13 > nLongNameLen)
++						{
++							nLongNameLen = nBase + 13;
++						}
++					}
++				}
++			}
++			else
++			{
++				boolean bIsDir =   (pFATEntry->nAttributes
++						    & FAT_DIR_ATTR_DIRECTORY) != 0;
++				boolean bVolume =  (pFATEntry->nAttributes
++						    & FAT_DIR_ATTR_VOLUME_ID) != 0;
++
++				// FAT2Name writes "name.ext" plus the terminating NUL:
++				// up to 8 + 1 + 3 + 1 = 13 bytes. FAT_DIR_NAME_LENGTH + 2
++				// is the smallest safe size (the +1 form overflowed by one
++				// byte into the adjacent LongName buffer).
++				char ShortName[FAT_DIR_NAME_LENGTH + 2];
++				FAT2Name ((const char *) pFATEntry->Name, ShortName);
++
++				boolean bDot = ShortName[0] == '.';
++
++				if (!bVolume && !bDot)
++				{
++					if (nSeen == nIndex)
++					{
++						const char *pSrc = bHaveLongName
++								 ? LongName : ShortName;
++						if (bHaveLongName)
++						{
++							LongName[nLongNameLen < sizeof LongName
++								 ? nLongNameLen
++								 : sizeof LongName - 1] = '\0';
++						}
++						strncpy (pName, pSrc, nNameLen - 1);
++						pName[nNameLen - 1] = '\0';
++						if (pnSize != 0)
++						{
++							*pnSize = pFATEntry->nFileSize;
++						}
++						if (pbDirectory != 0)
++						{
++							*pbDirectory = bIsDir;
++						}
++
++						m_pCache->FreeSector (pBuffer, 1);
++						m_Lock.Release ();
++						return TRUE;
++					}
++					nSeen++;
++				}
++
++				bHaveLongName = FALSE;
++				nLongNameLen = 0;
++			}
++		}
++
++		m_pCache->FreeSector (pBuffer, 1);
++
++		nEntry++;
++
++		if (   !bRootArea
++		    && nEntry % nEntriesPerCluster == 0)
++		{
++			assert (m_pFAT != 0);
++			nCluster = m_pFAT->GetClusterEntry (nCluster);
++		}
++	}
++
++	m_Lock.Release ();
++
++	return FALSE;
++}
++
+ TFATDirectoryEntry *CFATDirectory::CreateEntry (const char *pName)
+ {
+ 	assert (pName != 0);
+ 
++	// A path may name a file inside a subdirectory ("capture/F0000083.VDS").
++	// Split off the final component, resolve the parent directory to its
++	// first cluster and create the entry there. Paths without '/' create in
++	// the root directory, which is the original behavior.
++	const char *pLeaf = pName;
++	char DirPath[256];
++	DirPath[0] = '\0';
++
++	const char *pLastSlash = 0;
++	for (const char *p = pName; *p != '\0'; p++)
++	{
++		if (*p == '/')
++		{
++			pLastSlash = p;
++		}
++	}
++
++	if (pLastSlash != 0)
++	{
++		unsigned nDirLen = (unsigned) (pLastSlash - pName);
++		if (nDirLen >= sizeof DirPath)
++		{
++			return 0;
++		}
++
++		memcpy (DirPath, pName, nDirLen);
++		DirPath[nDirLen] = '\0';
++		pLeaf = pLastSlash + 1;
++	}
++
++	if (*pLeaf == '\0')
++	{
++		return 0;
++	}
++
++	unsigned nStartCluster = 0;
++	boolean bRoot = TRUE;
++	if (!ResolveDir (DirPath, &nStartCluster, &bRoot))
++	{
++		return 0;
++	}
++
++	return CreateEntryIn (pLeaf, nStartCluster, bRoot);
++}
++
++TFATDirectoryEntry *CFATDirectory::CreateEntryIn (const char *pName,
++						  unsigned nStartCluster,
++						  boolean bRoot)
++{
++	assert (pName != 0);
++
+ 	char FATName[FAT_DIR_NAME_LENGTH];
+ 	if (!Name2FAT (pName, FATName))
+ 	{
+@@ -151,13 +608,18 @@ TFATDirectoryEntry *CFATDirectory::CreateEntry (const char *pName)
+ 	assert (m_pFATInfo != 0);
+ 	TFATType FATType = m_pFATInfo->GetFATType ();
+ 
++	// The FAT16 root directory is a fixed-size area, every other directory
++	// (including the FAT32 root) is stored in a cluster chain.
++	boolean bRootArea =    FATType == FAT16
++			    && bRoot;
++
+ 	unsigned nEntry = 0;
+ 
+ 	unsigned nEntriesPerCluster = 0;
+ 	unsigned nCluster = 0;
+-	if (FATType == FAT32)
++	if (!bRootArea)
+ 	{
+-		nCluster = m_pFATInfo->GetRootCluster ();
++		nCluster = bRoot ? m_pFATInfo->GetRootCluster () : nStartCluster;
+ 
+ 		nEntriesPerCluster =   m_pFATInfo->GetSectorsPerCluster ()
+ 				     * FAT_DIR_ENTRIES_PER_SECTOR;
+@@ -169,7 +631,7 @@ TFATDirectoryEntry *CFATDirectory::CreateEntry (const char *pName)
+ 	
+ 	while (1)
+ 	{
+-		if (FATType == FAT16)
++		if (bRootArea)
+ 		{
+ 			if (nEntry >= m_pFATInfo->GetRootEntries ())
+ 			{
+@@ -178,18 +640,21 @@ TFATDirectoryEntry *CFATDirectory::CreateEntry (const char *pName)
+ 		}
+ 		else
+ 		{
+-			assert (FATType == FAT32);
+-
+ 			assert (m_pFAT != 0);
+ 			if (m_pFAT->IsEOC (nCluster))
+ 			{
+-				nCluster = m_pFAT->AllocateCluster ();
+-				if (nCluster == 0)
++				if (nPrevCluster < 2)
++				{
++					break;		// empty directory chain
++				}
++
++				unsigned nNewCluster = m_pFAT->AllocateCluster ();
++				if (nNewCluster == 0)
+ 				{
+ 					break;
+ 				}
+ 
+-				unsigned nSector = m_pFATInfo->GetFirstSector (nCluster);
++				unsigned nSector = m_pFATInfo->GetFirstSector (nNewCluster);
+ 				for (unsigned i = 0; i < m_pFATInfo->GetSectorsPerCluster (); i++)
+ 				{
+ 					assert (m_pCache != 0);
+@@ -202,21 +667,20 @@ TFATDirectoryEntry *CFATDirectory::CreateEntry (const char *pName)
+ 					m_pCache->FreeSector (pBuffer, 1);
+ 				}
+ 
+-				assert (nPrevCluster >= 2);
+-				m_pFAT->SetClusterEntry (nPrevCluster, nCluster);
++				m_pFAT->SetClusterEntry (nPrevCluster, nNewCluster);
++				nCluster = nNewCluster;
+ 				nPrevCluster = 0;
+ 			}
+ 		}
+ 		
+ 		unsigned nSector;
+-		if (FATType == FAT16)
++		if (bRootArea)
+ 		{
+ 			nSector =   m_pFATInfo->GetFirstRootSector ()
+ 				  + nEntry / FAT_DIR_ENTRIES_PER_SECTOR;
+ 		}
+ 		else
+ 		{
+-			assert (FATType == FAT32);
+ 			nSector =   m_pFATInfo->GetFirstSector (nCluster)
+ 				  +   (nEntry % nEntriesPerCluster)
+ 				    / FAT_DIR_ENTRIES_PER_SECTOR;
+@@ -245,7 +709,7 @@ TFATDirectoryEntry *CFATDirectory::CreateEntry (const char *pName)
+ 
+ 		nEntry++;
+ 
+-		if (   FATType == FAT32
++		if (   !bRootArea
+ 		    && nEntry % nEntriesPerCluster == 0)
+ 		{
+ 			nPrevCluster = nCluster;
+diff --git a/lib/fs/fat/fatfs.cpp b/lib/fs/fat/fatfs.cpp
+index 9d621bf1..41cd3f39 100644
+--- a/lib/fs/fat/fatfs.cpp
++++ b/lib/fs/fat/fatfs.cpp
+@@ -22,6 +22,8 @@
+ #include <circle/util.h>
+ #include <assert.h>
+ 
++extern "C" void diag_uart (char c);
++
+ CFATFileSystem::CFATFileSystem (void)
+ :	m_FATInfo (&m_Cache),
+ 	m_FAT (&m_Cache, &m_FATInfo),
+@@ -32,6 +34,7 @@ CFATFileSystem::CFATFileSystem (void)
+ 
+ CFATFileSystem::~CFATFileSystem (void)
+ {
++	diag_uart ('h');
+ }
+ 
+ int CFATFileSystem::Mount (CDevice *pPartition)
+@@ -74,6 +77,14 @@ unsigned CFATFileSystem::RootFindNext (TDirentry *pEntry, TFindCurrentEntry *pCu
+ 	return m_Root.FindNext (pEntry, pCurrentEntry) ? 1 : 0;
+ }
+ 
++boolean CFATFileSystem::ListDir (const char *pDirPath, unsigned nIndex,
++				 char *pName, unsigned nNameLen,
++				 unsigned *pnSize, boolean *pbDirectory)
++{
++	return m_Root.ListDir (pDirPath, nIndex, pName, nNameLen,
++			       pnSize, pbDirectory);
++}
++
+ unsigned CFATFileSystem::FileOpen (const char *pTitle)
+ {
+ 	m_FileTableLock.Acquire ();
+diff --git a/lib/interrupt.cpp b/lib/interrupt.cpp
+index 514580bf..979ae69a 100644
+--- a/lib/interrupt.cpp
++++ b/lib/interrupt.cpp
+@@ -27,6 +27,8 @@
+ #include <circle/types.h>
+ #include <assert.h>
+ 
++extern "C" void diag_uart (char c);
++
+ #define ARM_IC_IRQ_REGS		3
+ 
+ #define ARM_IC_IRQ_PENDING(irq)	(  (irq) < ARM_IRQ2_BASE	\
+@@ -70,6 +72,8 @@ CInterruptSystem::~CInterruptSystem (void)
+ 
+ void CInterruptSystem::Destructor (void)
+ {
++	diag_uart ('X');
++
+ 	if (s_pThis != this)
+ 	{
+ 		return;
+diff --git a/lib/logger.cpp b/lib/logger.cpp
+index 8a2c62d0..937e9056 100644
+--- a/lib/logger.cpp
++++ b/lib/logger.cpp
+@@ -28,6 +28,8 @@
+ #include <circle/version.h>
+ #include <circle/debug.h>
+ 
++extern "C" void diag_uart (char c);
++
+ struct TLogEvent
+ {
+ 	TLogSeverity	Severity;
+@@ -60,8 +62,21 @@ CLogger::CLogger (unsigned nLogLevel, CTimer *pTimer, boolean bOverwriteOldest)
+ 
+ CLogger::~CLogger (void)
+ {
++	diag_uart ('e');
++
++	// last chance to mark the shutdown in the log target (screen + file);
++	// after this point only raw diag_uart probes remain
++	static const char pMsg[] = "kernel: SHDN: logger off\n";
++
++	if (m_pTarget != 0)
++	{
++		m_pTarget->Write (pMsg, sizeof (pMsg) - 1);
++	}
++
+ 	s_pThis = 0;
+ 
++	diag_uart ('i');
++
+ 	while (m_nEventInPtr != m_nEventOutPtr)
+ 	{
+ 		delete m_pEventQueue[m_nEventOutPtr];
+@@ -72,9 +87,13 @@ CLogger::~CLogger (void)
+ 		}
+ 	}
+ 
++	diag_uart ('j');
++
+ 	delete [] m_pBuffer;
+ 	m_pBuffer = 0;
+ 
++	diag_uart ('f');
++
+ 	m_pTarget = 0;
+ 	m_pTimer = 0;
+ }
+diff --git a/lib/multicore.cpp b/lib/multicore.cpp
+index 5c222222..5dbecb30 100644
+--- a/lib/multicore.cpp
++++ b/lib/multicore.cpp
+@@ -75,6 +75,13 @@ boolean CMultiCoreSupport::Initialize (void)
+ 	CSpinLock::Enable ();
+ 
+ 	CleanDataCache ();	// write out all data to be accessible by secondary cores
++	// Under ARM_ALLOW_MULTI_CORE, CMemorySystem::EnableMMU() only does
++	// InvalidateDataCacheL1Only() (memory.cpp), so the L2 still holds
++	// firmware-era lines covering the frame buffer. Those can evict back
++	// over per-frame pixels written by the emulator core and the display
++	// stays black. UP builds wiped L1+L2 at MMU enable; do the same here,
++	// while no secondary core has started yet.
++	InvalidateDataCache ();
+ 
+ 	for (unsigned nCore = 1; nCore < CORES; nCore++)
+ 	{
+@@ -143,6 +150,7 @@ boolean CMultiCoreSupport::Initialize (void)
+ 	CSpinLock::Enable ();
+ 
+ 	CleanDataCache ();	// write out all data to be accessible by secondary cores
++	InvalidateDataCache ();	// see comment in the RASPPI <= 4 version above
+ 
+ 	// start all secondary cores
+ 	for (unsigned nCore = 1; nCore < CORES; nCore++)
+diff --git a/lib/screen.cpp b/lib/screen.cpp
+index 09264960..728407f7 100644
+--- a/lib/screen.cpp
++++ b/lib/screen.cpp
+@@ -20,6 +20,8 @@
+ #include <circle/screen.h>
+ #include <circle/devicenameservice.h>
+ 
++extern "C" void diag_uart (char c);
++
+ static const char DevicePrefix[] = "tty";
+ 
+ #ifndef SCREEN_HEADLESS
+@@ -38,6 +40,8 @@ CScreenDevice::CScreenDevice (unsigned nWidth, unsigned nHeight, const TFont &rF
+ 
+ CScreenDevice::~CScreenDevice (void)
+ {
++	diag_uart ('Z');
++
+ 	CDeviceNameService::Get ()->RemoveDevice (DevicePrefix, m_nDisplay+1, FALSE);
+ 
+ 	delete m_pTerminal;
+@@ -206,6 +210,8 @@ CScreenDevice::CScreenDevice (unsigned nWidth, unsigned nHeight, const TFont &rF
+ 
+ CScreenDevice::~CScreenDevice (void)
+ {
++	diag_uart ('Z');
++
+ 	CDeviceNameService::Get ()->RemoveDevice (DevicePrefix, m_nDisplay+1, FALSE);
+ }
+ 
+diff --git a/lib/serial.cpp b/lib/serial.cpp
+index 4d7379e4..57943727 100644
+--- a/lib/serial.cpp
++++ b/lib/serial.cpp
+@@ -26,6 +26,8 @@
+ #include <circle/synchronize.h>
+ #include <assert.h>
+ 
++extern "C" void diag_uart (char c);
++
+ #ifndef USE_RPI_STUB_AT
+ 
+ #define GPIOS			2
+@@ -276,6 +278,8 @@ CSerialDevice::CSerialDevice (CInterruptSystem *pInterruptSystem, boolean bUseFI
+ 
+ CSerialDevice::~CSerialDevice (void)
+ {
++	diag_uart ('Y');
++
+ 	if (!m_bValid)
+ 	{
+ 		return;
+@@ -289,7 +293,8 @@ CSerialDevice::~CSerialDevice (void)
+ 
+ 	PeripheralEntry ();
+ 	write32 (ARM_UART_IMSC, 0);
+-	write32 (ARM_UART_CR, 0);
++	// do not disable the UART (ARM_UART_CR): chain boot hands over to a new
++	// kernel image which still needs the console for raw diag_uart output
+ 	PeripheralExit ();
+ 
+ #if RASPPI <= 4
+@@ -426,6 +431,8 @@ boolean CSerialDevice::Initialize (unsigned nBaudrate,
+ 
+ 	PeripheralEntry ();
+ 
++	write32 (ARM_UART_CR, read32 (ARM_UART_CR) & ~CR_UART_EN_MASK);
++
+ 	write32 (ARM_UART_IMSC, 0);
+ 	write32 (ARM_UART_ICR,  0x7FF);
+ 	write32 (ARM_UART_IBRD, nIntDiv);
+diff --git a/lib/startup.S b/lib/startup.S
+index 21e802ea..feb72218 100644
+--- a/lib/startup.S
++++ b/lib/startup.S
+@@ -59,6 +59,16 @@ _start:
+ 	mov	r0, #0
+ 	mcr	p15, 0, r0, c12, c0, 0		/* reset VBAR (if changed by u-boot) */
+ #endif
++	mov	r0, #'A'
++	bl	diag_uart_init
++	bl	diag_uart
++	ldr	r2, =0x3F20003C		/* FSEL15: configure GPIO47 (ACT LED) as output (func 1) */
++	ldr	r3, [r2]
++	bic	r3, r3, #(7 << 6)		/* bits 6-8 control pin 47 */
++	orr	r3, r3, #(1 << 6)
++	str	r3, [r2]
++	mov	r0, #1
++	bl	diag_blink
+ 	cps	#0x11				/* set fiq mode */
+ 	ldr	sp, =MEM_FIQ_STACK
+ 	cps	#0x12				/* set irq mode */
+@@ -69,6 +79,10 @@ _start:
+ 	ldr	sp, =MEM_ABORT_STACK
+ 	cps	#0x1F				/* set system mode */
+ 	ldr	sp, =MEM_KERNEL_STACK
++	mov	r0, #'B'
++	bl	diag_uart
++	mov	r0, #2
++	bl	diag_blink
+ 	b	sysinit
+ 
+ #if RASPPI != 1
+@@ -109,4 +123,84 @@ _start_secondary:
+ 
+ #endif
+ 
++	.globl	diag_uart_init
++	.type	diag_uart_init, %function
++diag_uart_init:
++	ldr	r2, =0x3F200004		/* GPFSEL1: force GPIO14/15 to ALT0 (PL011) */
++	ldr	r3, [r2]
++	bic	r3, r3, #(7 << 12)	/* GPIO14 FSEL */
++	orr	r3, r3, #(4 << 12)	/* ALT0 = PL011 TX */
++	bic	r3, r3, #(7 << 15)	/* GPIO15 FSEL */
++	orr	r3, r3, #(4 << 15)	/* ALT0 = PL011 RX */
++	str	r3, [r2]
++	ldr	r2, =0x3F201000		/* PL011 UART0 base (BCM2835/2837) */
++	mov	r3, #0
++	str	r3, [r2, #0x30]		/* CR: disable UART first (PL011 ignores divisor/LCRH writes while UARTEN=1) */
++	mov	r3, #26
++	str	r3, [r2, #0x24]		/* IBRD: 115200 @ 48MHz -> 26.04 */
++	mov	r3, #3
++	str	r3, [r2, #0x28]		/* FBRD: fraction (rounds to ~115175 bps) */
++	mov	r3, #0x70
++	str	r3, [r2, #0x2C]		/* LCRH: FEN|WLEN8 (8N1, matches Circle) */
++	mov	r3, #(0x100 | 0x200 | 1)	/* CR: TXE(bit8)|RXE(bit9)|UARTEN(bit0) = 0x301, matches Circle */
++	str	r3, [r2, #0x30]
++	ldr	r3, [r2, #0x18]		/* FR: settle / flush flags after enable */
++	bx	lr
++
++	.globl	diag_uart
++	.type	diag_uart, %function
++diag_uart:
++	@ input: r0 = probe character; stackless (r0-r3 only)
++	@ output: "<ch> <10-digit microseconds since power-on>\r\n"
++	ldr	r2, =0x3F201000		/* PL011 base */
++	str	r0, [r2]			/* DR: probe character */
++	mov	r0, #' '
++	str	r0, [r2]			/* DR: space */
++	ldr	r2, =0x3F003004		/* system timer CLO (1 MHz) */
++	ldr	r1, [r2]			/* r1 = counter (microseconds) */
++	ldr	r2, =(1000000000)		/* r2 = divisor for most significant digit */
++	mov	r0, #10			/* r0 = TEN (UDIV needs register operand) */
++diag_fmt:
++	udiv	r3, r1, r2			/* r3 = digit (0-9) */
++	mul	r0, r3, r2
++	sub	r1, r1, r0			/* r1 = remainder */
++	add	r3, r3, #'0'
++	ldr	r0, =0x3F201000
++	str	r3, [r0]			/* DR: digit */
++	mov	r0, #10
++	udiv	r2, r2, r0		/* next divisor */
++	cmp	r2, #0
++	bne	diag_fmt
++	mov	r3, #'\r'
++	ldr	r0, =0x3F201000
++	str	r3, [r0]
++	mov	r3, #'\n'
++	str	r3, [r0]
++	bx	lr
++
++	.globl	diag_blink
++	.type	diag_blink, %function
++diag_blink:
++	mov	r1, r0
++0:	ldr	r3, =0x3F20002C		/* GPCLR1: LED ON (GPIO47 active-low) */
++	mov	r0, #(1 << 15)
++	str	r0, [r3]
++	ldr	r2, =0x00010000
++1:	subs	r2, r2, #1
++	bne	1b
++	ldr	r3, =0x3F200020		/* GPSET1: LED OFF */
++	mov	r0, #(1 << 15)
++	str	r0, [r3]
++	ldr	r2, =0x00020000
++2:	subs	r2, r2, #1
++	bne	2b
++	subs	r1, r1, #1
++	bne	0b
++	ldr	r2, =0x00100000		/* pause between sets */
++3:	subs	r2, r2, #1
++	bne	3b
++	bx	lr
++
++	.ltorg
++
+ /* End */
+diff --git a/lib/sysinit.cpp b/lib/sysinit.cpp
+index 7bfcb8df..800ce630 100644
+--- a/lib/sysinit.cpp
++++ b/lib/sysinit.cpp
+@@ -303,8 +303,14 @@ static void vfpinit (void)
+ 
+ char circle_version_string[10];
+ 
++extern "C" void diag_blink (unsigned nCount);
++extern "C" void diag_uart (char c);
++
+ void sysinit (void)
+ {
++	diag_uart ('C');
++	diag_blink (3);
++	diag_uart ('c');
+ 	EnableFIQs ();		// go to IRQ_LEVEL, EnterCritical() will not work otherwise
+ 	EnableIRQs ();		// go to TASK_LEVEL
+ 
+@@ -324,6 +330,8 @@ void sysinit (void)
+ #endif
+ #endif
+ 
++	diag_uart ('k');
++
+ 	// clear BSS
+ 	extern unsigned char __bss_start;
+ 	extern unsigned char __bss_end;
+@@ -342,9 +350,14 @@ void sysinit (void)
+ 		halt ();
+ 	}
+ 
++	diag_uart ('m');
+ 	CMemorySystem Memory;
++	diag_uart ('D');
++	diag_blink (4);
+ 
+ 	CMachineInfo MachineInfo;
++	diag_uart ('E');
++	diag_blink (5);
+ 
+ #if RASPPI >= 4
+ 	Memory.SetupHighMem ();
+@@ -377,6 +390,8 @@ void sysinit (void)
+ 	{
+ 		error_halt (2);
+ 	}
++	diag_uart ('F');
++	diag_blink (6);
+ 
+ #if RASPPI >= 5 && !defined (NO_SOUTHBRIDGE_EARLY)
+ 	CSouthbridge Southbridge (&InterruptSystem);
+@@ -394,6 +409,8 @@ void sysinit (void)
+ 		(**pFunc) ();
+ 	}
+ 
++	diag_uart ('G');
++	diag_blink (7);
+ 	extern int MAINPROC (void);
+ 	int nResult = MAINPROC ();
+ 	if (nResult == EXIT_REBOOT)
+@@ -405,6 +422,8 @@ void sysinit (void)
+ 
+ 			DisableFIQs ();
+ 
++			diag_uart ('O');
++
+ 			DoChainBoot ();
+ 		}
+ 
+diff --git a/lib/timer.cpp b/lib/timer.cpp
+index b6783393..dcef7287 100644
+--- a/lib/timer.cpp
++++ b/lib/timer.cpp
+@@ -26,6 +26,8 @@
+ #include <circle/debug.h>
+ #include <assert.h>
+ 
++extern "C" void diag_uart (char c);
++
+ #if RASPPI >= 4 && !defined (USE_PHYSICAL_COUNTER)
+ 	#error USE_PHYSICAL_COUNTER is required on Raspberry Pi 4!
+ #endif
+@@ -67,6 +69,8 @@ CTimer::CTimer (CInterruptSystem *pInterruptSystem)
+ 
+ CTimer::~CTimer (void)
+ {
++	diag_uart ('W');
++
+ 	assert (m_pInterruptSystem != 0);
+ #ifndef USE_PHYSICAL_COUNTER
+ 	m_pInterruptSystem->DisconnectIRQ (ARM_IRQ_TIMER3);
+diff --git a/lib/usb/dwhcidevice.cpp b/lib/usb/dwhcidevice.cpp
+index 52be187d..a333d0b4 100644
+--- a/lib/usb/dwhcidevice.cpp
++++ b/lib/usb/dwhcidevice.cpp
+@@ -103,6 +103,8 @@ CDWHCIDevice::CDWHCIDevice (CInterruptSystem *pInterruptSystem, CTimer *pTimer,
+ 
+ CDWHCIDevice::~CDWHCIDevice (void)
+ {
++	LOGNOTE ("SHDN: usb dtor begin");
++
+ 	m_bShutdown = TRUE;
+ 
+ 	assert (m_pTimer != 0);
+@@ -118,12 +120,11 @@ CDWHCIDevice::~CDWHCIDevice (void)
+ 
+ 	Reset ();
+ 
+-	CBcmPropertyTags Tags;
+-	TPropertyTagPowerState PowerState;
+-	PowerState.nDeviceId = DEVICE_ID_USB_HCD;
+-	PowerState.nState = POWER_STATE_OFF | POWER_STATE_WAIT;
+-	Tags.GetTag (PROPTAG_SET_POWER_STATE, &PowerState, sizeof PowerState);
++	LOGNOTE ("SHDN: usb reset done");
+ 
++	// keep USB bus powered: powering off the HCD kills bus-powered devices
++	// (e.g. the CH340 serial adapter used for console monitoring) right at
++	// the moment chain boot hands over to the new kernel image
+ 	m_pInterruptSystem = 0;
+ 	m_pTimer = 0;
+ }
+diff --git a/lib/usb/gadget/dwusbgadget.cpp b/lib/usb/gadget/dwusbgadget.cpp
+index 6c12acdf..90b9b1b2 100644
+--- a/lib/usb/gadget/dwusbgadget.cpp
++++ b/lib/usb/gadget/dwusbgadget.cpp
+@@ -78,6 +78,8 @@ boolean CDWUSBGadget::Initialize (boolean bScanDevices)
+ 	    && Model != MachineModelZeroW
+ 	    && Model != MachineModelZero2W
+ 	    && Model != MachineModelCM0
++	    && Model != MachineModelCM3
++	    && Model != MachineModelCM3Plus
+ 	    && Model != MachineModel3APlus
+ 	    && Model != MachineModel4B
+ 	    && Model != MachineModel400)
+diff --git a/tools/bootloader/Makefile b/tools/bootloader/Makefile
+index d52b7a3d..52dd2c1e 100644
+--- a/tools/bootloader/Makefile
++++ b/tools/bootloader/Makefile
+@@ -2,7 +2,8 @@
+ -include ../../Config2.mk
+ 
+ PREFIX ?= arm-none-eabi-
+-PREFIX64 ?= aarch64-none-elf-
++#PREFIX64 ?= aarch64-none-elf-
++PREFIX64 ?= aarch64-linux-gnu-
+ FLASHBAUD ?= 115200
+ 
+ ARMGNU ?= $(PREFIX)

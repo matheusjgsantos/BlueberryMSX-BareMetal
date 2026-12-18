@@ -1,0 +1,26 @@
+# Circle platform patches
+
+`blueberrymsx-platform.patch` is the project's Circle platform delta against
+upstream Circle **Step51** (`6177984e30fac5e65582d171d43f1563368a94ac`). It
+contains the FAT path/long-name handling, boot-delay and logging changes, USB
+gadget fixes and the other platform integration used by this emulator.
+
+Apply it to a fresh checkout before building the emulator:
+
+```sh
+git clone https://github.com/rsta2/circle.git "$HOME/src/circle"
+git -C "$HOME/src/circle" checkout Step51
+git -C "$HOME/src/circle" apply \
+    /path/to/BlueberryMSX-BareMetal/tools/circle-patches/blueberrymsx-platform.patch
+```
+
+Then configure/build Circle and the app with `CIRCLE="$HOME/src/circle"` and
+`CIRCLEHOME="$CIRCLE"` as described in the top-level `README.md`.
+
+For the CM4S DWC2 keyboard variant, apply
+`tools/hwlab/cm4s-dwc2/circle-dwc2.patch` to the same tree **in addition** to
+this platform patch, then build with `CM4S_DWHCI=1`. See
+`tools/hwlab/cm4s-dwc2/README.md` for the exact commands.
+
+The patch is optional when only copying the Pi firmware from `boot/` to make a
+card with prebuilt release images.

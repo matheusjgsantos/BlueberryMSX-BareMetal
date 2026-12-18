@@ -53,24 +53,30 @@ BlueberryMSX-BareMetal/
 
 ## Build and deploy
 
-Prerequisites: Circle at `../BlueberryMSX/circle` and `arm-none-eabi` with
-hard-float multilib newlib (see pitfall #1). For each model family, configure
-and rebuild Circle for its matching target, then build the app with that same
-`RASPPI`. Clean/rebuild when switching targets because Circle archives are
-shared and Make does not track architecture-define changes.
+Prerequisites: a Circle checkout (clone `https://github.com/rsta2/circle`,
+check out `Step51`, apply `tools/circle-patches/blueberrymsx-platform.patch`)
+and `arm-none-eabi` with hard-float multilib newlib (see pitfall #1). Set
+`CIRCLE` to the checkout and `BARE_METAL` to this repository; see `README.md`
+for the complete generic setup and SD-card instructions. For each model
+family, configure and rebuild Circle for its matching target, then build the
+app with that same `RASPPI`. Clean/rebuild when switching targets because
+Circle archives are shared and Make does not track architecture-define changes.
 
-For example, from the Circle checkout for Pi 4:
+For example, for Pi 4:
 
 ```sh
+CIRCLE="$HOME/src/circle"
+BARE_METAL=/path/to/BlueberryMSX-BareMetal
+cd "$CIRCLE"
 ./configure -r 4 --multicore -f
 ./makeall clean
 ./makeall
 for lib in addon/SDCard addon/linux addon/vc4/vchiq addon/vc4/sound; do
-    make -C "$lib" clean
-    make -C "$lib"
+    make -C "$CIRCLE/$lib" clean
+    make -C "$CIRCLE/$lib"
 done
-make -C ../../BlueberryMSX-BareMetal/src/app clean RASPPI=4
-make -C ../../BlueberryMSX-BareMetal/src/app RASPPI=4
+make -C "$BARE_METAL/src/app" clean RASPPI=4 CIRCLEHOME="$CIRCLE"
+make -C "$BARE_METAL/src/app" RASPPI=4 CIRCLEHOME="$CIRCLE"
 ```
 
 Repeat for Pi 3 using `./configure -r 3 --multicore -f` and `RASPPI=3`; copy

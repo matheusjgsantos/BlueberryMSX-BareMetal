@@ -23,22 +23,34 @@ Normal Pi 3 and Pi 4B/CM4 builds are untouched: the patch is inert unless
 ## Build
 
 Use an isolated copy of the Circle tree (do not patch the shared source tree
-in place):
+in place). Set `BARE_METAL` to this repository, then clone and prepare the
+upstream base:
 
 ```sh
-cp -a /home/opencode/MSX/BlueberryMSX/circle /data/Projects/MSX/circle-cm4s-build
-cd /data/Projects/MSX/circle-cm4s-build
-git apply /path/to/tools/hwlab/cm4s-dwc2/circle-dwc2.patch
+BARE_METAL=/path/to/BlueberryMSX-BareMetal
+mkdir -p "$HOME/src"
+git clone https://github.com/rsta2/circle.git "$HOME/src/circle"
+git -C "$HOME/src/circle" checkout Step51
+git -C "$HOME/src/circle" apply \
+    "$BARE_METAL/tools/circle-patches/blueberrymsx-platform.patch"
+cp -a "$HOME/src/circle" "$HOME/src/circle-cm4s-build"
+cd "$HOME/src/circle-cm4s-build"
+git apply "$BARE_METAL/tools/hwlab/cm4s-dwc2/circle-dwc2.patch"
+```
+
+Configure and build Circle, the add-ons, the DWC2 USB library and the app:
+
+```sh
 ./configure -r 4 --multicore -f
 ./makeall clean && ./makeall
 for addon in addon/SDCard addon/vc4/vchiq addon/vc4/sound addon/linux; do
     make -C "$addon" clean && make -C "$addon"
 done
 make -C lib/usb clean && make -C lib/usb CM4S_DWHCI=1
-make -C /home/opencode/MSX/BlueberryMSX-BareMetal/src/app clean \
-    RASPPI=4 CM4S_DWHCI=1 CIRCLEHOME=/data/Projects/MSX/circle-cm4s-build
-make -C /home/opencode/MSX/BlueberryMSX-BareMetal/src/app \
-    RASPPI=4 CM4S_DWHCI=1 CIRCLEHOME=/data/Projects/MSX/circle-cm4s-build
+make -C "$BARE_METAL/src/app" clean \
+    RASPPI=4 CM4S_DWHCI=1 CIRCLEHOME="$HOME/src/circle-cm4s-build"
+make -C "$BARE_METAL/src/app" \
+    RASPPI=4 CM4S_DWHCI=1 CIRCLEHOME="$HOME/src/circle-cm4s-build"
 ```
 
 The app Makefile adds `-DCM4S_DWHCI` only when `CM4S_DWHCI=1`.

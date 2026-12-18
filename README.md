@@ -26,6 +26,36 @@ optional; ROM images can also be placed in subdirectories on the data partition.
 
 ### Create a bootable SD card from an empty card
 
+#### 1. Clone Circle and set the paths
+
+These instructions use two paths; change them to match your system:
+
+- `CIRCLE`: a Circle checkout, used for the Pi boot firmware and (optionally)
+  to build the emulator.
+- `BARE_METAL`: this repository.
+
+```sh
+mkdir -p "$HOME/src"
+git clone https://github.com/rsta2/circle.git "$HOME/src/circle"
+git -C "$HOME/src/circle" checkout Step51
+
+CIRCLE="$HOME/src/circle"
+BARE_METAL=/path/to/BlueberryMSX-BareMetal
+```
+
+The checkout above is the upstream base used by this project. To build the
+emulator from source, apply the project's Circle platform patches once:
+
+```sh
+git -C "$CIRCLE" apply \
+    "$BARE_METAL/tools/circle-patches/blueberrymsx-platform.patch"
+```
+
+If you only copy the prebuilt release images below, the patch is not needed;
+the same Circle `boot/` directory supplies the firmware.
+
+#### 2. Partition and format the card
+
 This is the tested layout for the Waveshare CM3+ lab board (Pi 3 family). It
 uses an MBR partition table with two FAT32 partitions. **These commands erase
 the selected device**; replace `/dev/sdX` with the card reader device, not the
@@ -48,41 +78,51 @@ sudo mount /dev/sdX1 /mnt/msx-boot
 sudo mount /dev/sdX2 /mnt/msx-data
 ```
 
-Copy the Pi firmware from the Circle tree, then the emulator payload. The
-current development image is `src/app/msx.img`; `msx-pi3.img` is the name
-selected by `config.txt` for the CM3/Pi 3 family. Keep `msx.img` as the
-compatibility alias.
+#### 3. Copy the firmware and emulator payload
+
+Copy the Pi firmware from the Circle checkout, then the release payload:
 
 ```sh
-cd /home/opencode/MSX/BlueberryMSX-BareMetal
-CIRCLE=../BlueberryMSX/circle
+cd "$BARE_METAL"
 
 sudo cp "$CIRCLE"/boot/bootcode.bin "$CIRCLE"/boot/start.elf \
         "$CIRCLE"/boot/fixup.dat "$CIRCLE"/boot/start4.elf \
         "$CIRCLE"/boot/fixup4.dat /mnt/msx-boot/
 sudo cp "$CIRCLE"/boot/*.dtb /mnt/msx-boot/
 
-# Boot configuration and current Pi 3-family image
-sudo cp release/v1.0/config.txt /mnt/msx-boot/
-sudo cp src/app/msx.img /mnt/msx-boot/msx-pi3.img
-sudo cp src/app/msx.img /mnt/msx-boot/msx.img
-
-# Development UART/USB-host mode (no physical RPMC bus).
-# For normal MSX cartridge use, copy release/v1.0/msx.ini instead.
-sudo cp tools/hwlab/uart-dev/cmdline.txt /mnt/msx-boot/
-sudo cp tools/hwlab/uart-dev/msx.ini /mnt/msx-data/
+sudo cp release/v1.0/config.txt release/v1.0/msx-pi3.img \
+        release/v1.0/msx-pi4.img release/v1.0/msx.img \
+        release/v1.0/armstub7-rpi4.bin /mnt/msx-boot/
+sudo cp release/v1.0/msx.ini /mnt/msx-data/
 sudo cp -a release/v1.0/BIOS /mnt/msx-data/
+```
 
-sudo sha256sum src/app/msx.img /mnt/msx-boot/msx-pi3.img \
-                /mnt/msx-boot/msx.img
+`config.txt` selects `msx-pi3.img` on Pi Zero 2 W, Pi 3 and CM3, and
+`msx-pi4.img` on Pi 4 and Pi 400. `msx.img` is the Pi 3 compatibility alias.
+For a CM4S, replace `msx-pi4.img` with the DWC2 image built according to
+`tools/hwlab/cm4s-dwc2/README.md`; it uses the same destination filename.
+
+For a development image built from this branch, copy the image you produced
+in place of the corresponding release image (see **Build both Pi targets**
+below). For the UART/remote-development setup, also copy
+`tools/hwlab/uart-dev/cmdline.txt` to the boot partition and
+`tools/hwlab/uart-dev/msx.ini` to the data partition instead of the release
+`msx.ini`.
+
+Verify the copies, then unmount:
+
+```sh
+sudo sha256sum release/v1.0/msx-pi3.img /mnt/msx-boot/msx-pi3.img \
+                release/v1.0/msx-pi4.img /mnt/msx-boot/msx-pi4.img
 sync
 sudo umount /mnt/msx-boot /mnt/msx-data
 ```
 
 `tools/hwlab/uart-dev/msx.ini` sets `msxbus=off`, `log=uart`, and
-`machine=msx2`; `cmdline.txt` selects USB-host mode. This is the configuration
-that makes the CP2102 UART available to the remote development harness. With
-`msxbus=on`, GPIO14/15 belong to the RPMC bus and the UART must stay disabled.
+`machine=msx2`; its `cmdline.txt` selects USB-host mode. This is the
+configuration that makes the CP2102 UART available to the remote development
+harness. With `msxbus=on`, GPIO14/15 belong to the RPMC bus and the UART must
+stay disabled.
 
 After booting, the harness provides:
 
@@ -116,6 +156,7 @@ Mount partition 1 at `/mnt/msx-boot` and partition 2 at `/mnt/msx-data`, then
 copy the payload into the corresponding partition roots:
 
 ```sh
+cd "$BARE_METAL"
 cp release/v1.0/config.txt release/v1.0/msx-pi3.img \
    release/v1.0/msx-pi4.img release/v1.0/msx.img \
    release/v1.0/armstub7-rpi4.bin \
@@ -139,27 +180,34 @@ build; do not write them to a card. Use the explicit procedure above or
 ## Build both Pi targets
 
 The app sources are under `src/`; the entry point and Circle application are in
-`src/app/`. Use an `arm-none-eabi` toolchain with hard-float newlib and a Circle
-checkout at `../BlueberryMSX/circle` (relative to this project). Circle's static
-libraries are shared between targets and Make does not track changes to the
-`RASPPI` compiler define. **Clean and rebuild Circle's libraries whenever
-switching between Pi 3 and Pi 4.** Otherwise a Pi 4 image can accidentally link
-the Pi 3 SDHOST backend.
+`src/app/`. Use an `arm-none-eabi` toolchain with hard-float newlib. Set the
+paths first (see **Clone Circle and set the paths** above):
 
-For each target (`3`, then `4`), configure Circle and rebuild its libraries,
+```sh
+CIRCLE="$HOME/src/circle"
+BARE_METAL=/path/to/BlueberryMSX-BareMetal
+```
+
+Apply `tools/circle-patches/blueberrymsx-platform.patch` to the Circle tree
+once before building. Circle's static libraries are shared between targets and
+Make does not track changes to the `RASPPI` compiler define. **Clean and rebuild
+Circle's libraries whenever switching between Pi 3 and Pi 4.** Otherwise a Pi 4
+image can accidentally link the Pi 3 SDHOST backend.
+
+For each target (`4`, then `3`), configure Circle and rebuild its libraries,
 SDCard/Linux/VCHIQ add-ons, and the app for the same target. Example for Pi 4:
 
 ```sh
-cd ../BlueberryMSX/circle
+cd "$CIRCLE"
 ./configure -r 4 --multicore -f
 ./makeall clean
 ./makeall
 for lib in addon/SDCard addon/linux addon/vc4/vchiq addon/vc4/sound; do
-    make -C "$lib" clean
-    make -C "$lib"
+    make -C "$CIRCLE/$lib" clean
+    make -C "$CIRCLE/$lib"
 done
-make -C ../../BlueberryMSX-BareMetal/src/app clean RASPPI=4
-make -C ../../BlueberryMSX-BareMetal/src/app RASPPI=4
+make -C "$BARE_METAL/src/app" clean RASPPI=4 CIRCLEHOME="$CIRCLE"
+make -C "$BARE_METAL/src/app" RASPPI=4 CIRCLEHOME="$CIRCLE"
 ```
 
 The app build produces `src/app/msx.img` (plus `msx.elf`, `msx.lst`, and
@@ -169,6 +217,36 @@ image to `msx-pi3.img` and to the `msx.img` compatibility alias. The release's
 `config.txt` maps models to their matching image. Circle's `boot/` directory
 contains the Pi boot support assets; the app build itself creates the
 `msx.img` kernel, not the Pi firmware.
+
+For the CM4S, additionally apply `tools/hwlab/cm4s-dwc2/circle-dwc2.patch` and
+build with `CM4S_DWHCI=1` for both `lib/usb` and the app:
+
+```sh
+make -C "$CIRCLE/lib/usb" clean
+make -C "$CIRCLE/lib/usb" CM4S_DWHCI=1
+make -C "$BARE_METAL/src/app" clean RASPPI=4 CM4S_DWHCI=1 CIRCLEHOME="$CIRCLE"
+make -C "$BARE_METAL/src/app" RASPPI=4 CM4S_DWHCI=1 CIRCLEHOME="$CIRCLE"
+```
+
+See `tools/hwlab/cm4s-dwc2/README.md` for the full CM4S build procedure.
+
+## Hardware test matrix
+
+Before promoting this branch to `main`, test the exact images on every
+supported board family and record the result:
+
+| Board | Image to install | Notes |
+|---|---|---|
+| Raspberry Pi Zero 2 W | `msx-pi3.img` (`msx.img` alias) | `[pi02]` selects the Pi 3-family image. |
+| Raspberry Pi 3B+ / 3A+ | `msx-pi3.img` (`msx.img` alias) | `[pi3]` |
+| Compute Module 3 / Waveshare CM3+ | `msx-pi3.img` (`msx.img` alias) | SDHOST path; the app links `sdhost` symbols. |
+| Raspberry Pi 4 / 400 | `msx-pi4.img` | Standard `RASPPI=4` xHCI build, no `CM4S_DWHCI`. |
+| Compute Module 4S | `msx-pi4.img` | Must be the `CM4S_DWHCI=1` build from `tools/hwlab/cm4s-dwc2/`; standard xHCI has no keyboard. |
+
+For each board, check boot/C-BIOS, video modes (including 192/212 and
+256/512 where applicable), USB input, SD ROM loading, audio, reset and
+ALT+F10 capture. Keep the generic EDID display profile for normal monitors;
+the fixed 640x480 profile is only for the HD31 lab capture device.
 
 ## Configuration and controls
 
