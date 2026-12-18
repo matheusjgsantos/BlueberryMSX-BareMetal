@@ -202,11 +202,64 @@ static void check_cmd_cpu(void)
     msx_destroy(machine);
 }
 
+
+static void check_reg_split(void)
+{
+    const char *rom = "tools/hwlab/test-rom/VDP_REG_SPLIT.ROM";
+    MSX_Machine *machine = boot_cartridge(rom);
+    V9938 *vdp = (V9938 *)machine->vdp;
+    static uint32_t frame[V9938_MAX_DISPLAY_WIDTH * V9938_MAX_DISPLAY_LINES];
+
+    unsigned height = v9938_render(vdp, frame, V9938_MAX_DISPLAY_WIDTH * 4);
+    if (height != 212)
+        fail(rom, "display height", height);
+
+    /* Register splits at active rows 48, 96 and 144. */
+    if (vdp->lineState[32].r0 != 0x06 || vdp->lineState[32].r8 != 0x00 ||
+        vdp->lineState[32].r5 != 0x0F)
+        fail(rom, "top band registers", vdp->lineState[32].r0);
+    if (vdp->lineState[80].r8 != 0x20 || vdp->lineState[80].r5 != 0x1F)
+        fail(rom, "middle band registers",
+             (vdp->lineState[80].r8 << 8) | vdp->lineState[80].r5);
+    if (vdp->lineState[128].r1 != 0x00)
+        fail(rom, "blank band registers", vdp->lineState[128].r1);
+    if (vdp->lineState[176].r0 != 0x00 || vdp->lineState[176].r2 != 0x06 ||
+        vdp->lineState[177].r8 != 0x02)
+        fail(rom, "SCREEN 4 band registers", vdp->lineState[177].r8);
+
+    /* Top band: colour 0 is transparent (backdrop blue), colour 1 is red,
+     * and the colour-zero sprite at x=64 is transparent over red. */
+    expect_pixel(rom, frame, 0, 0, RED);
+    expect_pixel(rom, frame, 128, 0, BLUE);
+    expect_pixel(rom, frame, 64, 33, RED);
+
+    /* Middle band: TP=1 makes colour 0 solid palette 0 (black), the
+     * mid-frame palette write turns colour 1 green, and the alternate
+     * sprite table supplies a green colour-2 sprite. */
+    expect_pixel(rom, frame, 0, 60, GREEN);
+    expect_pixel(rom, frame, 128, 60, BLACK);
+    expect_pixel(rom, frame, 64, 81, GREEN);
+
+    /* Blank band: R#1 forces backdrop everywhere. */
+    expect_pixel(rom, frame, 0, 100, BLUE);
+    expect_pixel(rom, frame, 128, 100, BLUE);
+    expect_pixel(rom, frame, 0, 140, BLUE);
+    expect_pixel(rom, frame, 64, 140, BLUE);
+
+    /* Bottom band: SCREEN 4 tile page, white foreground. */
+    expect_pixel(rom, frame, 0, 160, WHITE);
+    expect_pixel(rom, frame, 255, 211, WHITE);
+
+    puts("PASS: VDP_REG_SPLIT R#1/R#8/palette/sprite-table/mode splits");
+    msx_destroy(machine);
+}
+
 int main(void)
 {
     check_sprite();
     check_cmd_blit();
     check_cmd_cpu();
+    check_reg_split();
     puts("vdp_hw_verification_test: all checks passed");
     return 0;
 }

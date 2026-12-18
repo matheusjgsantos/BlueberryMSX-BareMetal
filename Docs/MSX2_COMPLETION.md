@@ -215,18 +215,23 @@ Unchecked items are not implemented/verified, even if some happy paths work.
 - [x] TEXT1: 40 six-dot columns between 8-dot borders, masked name/pattern
       tables, R#7 colours and 192/212-line output; TEXT1 has no blink table
       in blueMSX/openMSX. Host-tested; hardware verification pending.
-- [ ] R#1 blanking and R#8 TP/color-zero policy in backgrounds and sprites;
+- [x] R#1 blanking and R#8 TP/color-zero policy in backgrounds and sprites;
       mid-frame mode/blanking/palette/sprite-table changes latched correctly.
-      R#1 display-off and R#8 TP are now covered in the native SCREEN 4-8,
+      R#1 display-off and R#8 TP are covered in the native SCREEN 4-8,
       TEXT1/TEXT2 and sprite-2 scanout paths; SCREEN 8 direct-colour zero stays
       opaque, and SCREEN 6 uses the separate even/odd two-bit R#7 backdrop.
       Host tests include SCREEN 5-8, TEXT1/TEXT2 and sprites plus an
       R#1/R#8 raster split and VBlank carry. Legacy SCREEN 1-3, mid-frame
-      legacy/bitmap mode changes, and mid-frame palette writes now have
-      host-tested per-line coverage (`test_legacy_raster_register_split`,
-      `test_midframe_mode_split`, `test_midframe_palette_split`). **Still
-      open:** external superimposition and hardware
-      verification. Do not mark the combined checklist item complete yet.
+      legacy/bitmap mode changes, and mid-frame palette writes have per-line
+      coverage (`test_legacy_raster_register_split`,
+      `test_midframe_mode_split`, `test_midframe_palette_split`).
+      Hardware verification on 2026-12-18 used `VDP_REG_SPLIT.ROM`, with
+      bands for TP=0, TP=1 + alternate sprite table + palette write, R#1
+      blanking and a SCREEN 4 mode switch. The HD31 capture matched the
+      host render at 99.58% overall / 99.53% foreground palette agreement;
+      evidence is in `test-images/2026-12-18-vdp-register-verification/`.
+- [ ] External superimposition (V9938 video input) is not implemented and is
+      tracked separately from the register/raster policy above.
 - [x] Tile-table masking/vertical scroll, R#18 set-adjust and border
       placement. Legacy GRAPHIC1/2/3 and MULTICOLOR now apply R#23 with an
       8-bit line counter to both the name row and the pattern/colour row,

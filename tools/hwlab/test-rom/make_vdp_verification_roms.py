@@ -18,6 +18,7 @@ HERE = os.path.dirname(__file__)
 OUT_SPRITE = os.path.join(HERE, "VDP_SPRITE.ROM")
 OUT_CMD_BLIT = os.path.join(HERE, "VDP_CMD_BLIT.ROM")
 OUT_CMD_CPU = os.path.join(HERE, "VDP_CMD_CPU.ROM")
+OUT_REG_SPLIT = os.path.join(HERE, "VDP_REG_SPLIT.ROM")
 
 
 def emit_vram_fill(a, address, count, value, label):
@@ -359,7 +360,139 @@ def build_cmd_cpu(path):
     print(path, len(data))
 
 
+
+def build_reg_split(path):
+    """R#1/R#8/R#5/palette/mode raster splits in four bands.
+
+    Active rows 0-47 are SCREEN 5 with TP=0 and the primary sprite table;
+    rows 48-95 use TP=1, an alternate sprite table and palette 1; rows
+    96-143 are blanked by R#1; rows 144-211 switch to a SCREEN 4 tile page.
+    """
+    a = Asm()
+    emit_header(a)
+    a.label("forever")
+    a.jr("forever")
+
+    a.label("setup")
+    a.db(0xF3)                           # di
+    emit_vdp_reg(a, 0, 0x06)             # SCREEN 5, mode-2 sprites
+    emit_vdp_reg(a, 1, 0x40)             # display on, 8x8 sprites
+    emit_vdp_reg(a, 2, 0x20)             # bitmap page 1 at 0x8000
+    emit_vdp_reg(a, 3, 0x80)             # SCREEN 4 colour table 0x2000
+    emit_vdp_reg(a, 4, 0x00)             # SCREEN 4 patterns 0x0000
+    emit_vdp_reg(a, 7, 0x03)             # blue backdrop
+    emit_vdp_reg(a, 8, 0x00)             # sprites on, TP clear
+    emit_vdp_reg(a, 9, 0x80)             # 212-line mode
+    emit_vdp_reg(a, 18, 0x00)
+    emit_vdp_reg(a, 23, 0x00)
+    emit_vdp_reg(a, 25, 0x00)
+    emit_vdp_reg(a, 5, 0x0F)             # primary SAT/colours
+    emit_vdp_reg(a, 6, 0x01)             # sprite patterns 0x0800
+    emit_vdp_reg(a, 11, 0x00)
+    emit_palette(a, 0, 0, 0, 0)
+    emit_palette(a, 1, 7, 0, 0)
+    emit_palette(a, 2, 0, 7, 0)
+    emit_palette(a, 3, 0, 0, 7)
+    emit_palette(a, 15, 7, 7, 7)
+
+    # SCREEN 5 bitmap page: 64 colour-1 bytes then 64 colour-0 bytes per
+    # active line. The bitmap is at 0x8000 so the sprite tables below do
+    # not overlap it.
+    emit_vdp_addr_bank(a, 0x8000)
+    a.db(0x16, 212)                      # ld d,212
+    a.label("reg_fill_line")
+    a.db(0x06, 64, 0x3E, 0x11)           # ld b,64; ld a,0x11
+    a.label("reg_fill_left")
+    a.db(0xD3, 0x98)                     # out (0x98),a
+    a._rel(0x10, "reg_fill_left")         # djnz reg_fill_left
+    a.db(0x06, 64, 0x3E, 0x00)           # ld b,64; ld a,0x00
+    a.label("reg_fill_right")
+    a.db(0xD3, 0x98)                     # out (0x98),a
+    a._rel(0x10, "reg_fill_right")        # djnz reg_fill_right
+    a.db(0x15)                           # dec d
+    a.jr_nz("reg_fill_line")
+
+    # Primary sprite tables: transparent colour-zero sprite.
+    emit_vram_fill(a, 0x0400, 512, 0x00, "reg_sprite_colours")
+    emit_vram_fill(a, 0x0800, 8, 0xFF, "reg_sprite_pattern")
+    emit_vdp_addr_bank(a, 0x0600)
+    a.call("copy_reg_sat")
+
+    # Alternate sprite table for the middle band: colour 2.
+    emit_vram_fill(a, 0x0C00, 256, 0x02, "reg_alt_colours")
+    emit_vdp_addr_bank(a, 0x0E00)
+    a.call("copy_reg_alt_sat")
+
+    # SCREEN 4 page used by the bottom band: solid character 1, white on
+    # blue, in every name-table cell.
+    emit_vram_fill(a, 0x0008, 8, 0xFF, "reg_legacy_pattern")
+    emit_vram_fill(a, 0x2000, 32, 0xF1, "reg_legacy_colours")
+    emit_vram_fill(a, 0x1800, 32 * 27, 0x01, "reg_legacy_names")
+
+    emit_vdp_reg(a, 19, 48)              # first split at active row 48
+    emit_vdp_reg(a, 15, 1)               # S#1 for H-blank polling
+    a.label("reg_loop")
+    a.label("reg_wait_48")
+    a.db(0xDB, 0x99, 0xE6, 0x01)         # in a,(0x99); and 1
+    a.jr_z("reg_wait_48")
+    emit_vdp_reg(a, 19, 96)
+    emit_vdp_reg(a, 8, 0x20)             # TP=1, sprites on
+    emit_vdp_reg(a, 5, 0x1F)             # alternate SAT/colours
+    emit_palette(a, 1, 0, 7, 0)          # green bitmap
+    a.label("reg_wait_96")
+    a.db(0xDB, 0x99, 0xE6, 0x01)         # in a,(0x99); and 1
+    a.jr_z("reg_wait_96")
+    emit_vdp_reg(a, 19, 144)
+    emit_vdp_reg(a, 1, 0x00)             # blank rows 96-143
+    a.label("reg_wait_144")
+    a.db(0xDB, 0x99, 0xE6, 0x01)         # in a,(0x99); and 1
+    a.jr_z("reg_wait_144")
+    emit_vdp_reg(a, 0, 0x00)             # SCREEN 4 bottom band
+    emit_vdp_reg(a, 1, 0x40)
+    emit_vdp_reg(a, 2, 0x06)
+    emit_vdp_reg(a, 3, 0x80)
+    emit_vdp_reg(a, 4, 0x00)
+    emit_vdp_reg(a, 8, 0x02)
+    emit_vdp_reg(a, 9, 0x80)
+    emit_vdp_reg(a, 15, 0)               # S#0 for VBlank polling
+    a.db(0xDB, 0x99)                     # discard stale F
+    a.label("reg_wait_vb")
+    a.db(0xDB, 0x99, 0xE6, 0x80)         # in a,(0x99); and 0x80
+    a.jr_z("reg_wait_vb")
+    emit_vdp_reg(a, 0, 0x06)             # restore SCREEN 5 for next frame
+    emit_vdp_reg(a, 1, 0x40)
+    emit_vdp_reg(a, 2, 0x20)
+    emit_vdp_reg(a, 3, 0x80)
+    emit_vdp_reg(a, 4, 0x00)
+    emit_vdp_reg(a, 5, 0x0F)
+    emit_vdp_reg(a, 6, 0x01)
+    emit_vdp_reg(a, 8, 0x00)
+    emit_vdp_reg(a, 9, 0x80)
+    emit_palette(a, 1, 7, 0, 0)
+    emit_vdp_reg(a, 19, 48)
+    emit_vdp_reg(a, 15, 1)
+    a.jp("reg_loop")
+
+    emit_copy_to_vram(a, "reg_sat", 16, "copy_reg_sat", "copy_reg_sat_loop")
+    emit_copy_to_vram(a, "reg_alt_sat", 8, "copy_reg_alt_sat",
+                      "copy_reg_alt_sat_loop")
+
+    a.label("reg_sat")
+    a.db(32, 64, 0, 0, 80, 64, 0, 0, 144, 64, 0, 0, 216, 0, 0, 0)
+    a.label("reg_alt_sat")
+    a.db(80, 64, 0, 0, 216, 0, 0, 0)
+
+    data = a.resolve()
+    if len(data) > 0x4000:
+        raise ValueError("register split test ROM exceeds 16 KiB")
+    data.extend(b"\x00" * (0x4000 - len(data)))
+    with open(path, "wb") as f:
+        f.write(data)
+    print(path, len(data))
+
+
 if __name__ == "__main__":
     build_sprite(OUT_SPRITE)
     build_cmd_blit(OUT_CMD_BLIT)
     build_cmd_cpu(OUT_CMD_CPU)
+    build_reg_split(OUT_REG_SPLIT)
