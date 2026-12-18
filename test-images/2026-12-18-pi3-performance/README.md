@@ -7,7 +7,14 @@ SHA-256: `05203ea6df824fda647d970320757dc4b3b05b3244a3a66a0e176a5f3a22465c`
 
 ## Configuration
 
-External-display profile (`tools/hwlab/external-display/`):
+Current profile note: `tools/hwlab/external-display/` now leaves HDMI
+mode/hotplug/drive/boost/overscan at firmware defaults and does not force a
+framebuffer size; the app defaults to 800x480. The measurements below were
+collected with the previous fixed XGA/640x480 profile. A later default-mode
+check measured ~60 FPS with a 5.6 ms blit at 800x480, so the performance
+conclusion is unchanged.
+
+Measured configuration:
 
 - HDMI output: VESA DMT 1024x768 at 60 Hz (`hdmi_group=2`, `hdmi_mode=16`)
 - Internal framebuffer: 640x480 (`cmdline.txt`), scaled to XGA by the Pi

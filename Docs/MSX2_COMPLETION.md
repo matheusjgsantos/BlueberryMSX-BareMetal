@@ -391,14 +391,16 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       game code with non-black output on Pi 3 hardware; full play testing
       remains with the user.
 - [x] Pi 3 performance budget with native-height output and deterministic
-      pacing. Measured 2026-12-18 with the external XGA profile (1024x768
-      HDMI output, 640x480 internal framebuffer) using the app's `PERF` UART
-      command and the PACE/SB telemetry. C-BIOS, Zanac Ex, Space Manbow,
-      Aleste, Xevious, XeGrader, Brunilda, `VDP_512.ROM` and
-      `VDP_INTERLACE.ROM` all held ~60 FPS; render was 1.1-2.7 ms and the
-      optimized 640x480 blit ~5 ms per frame. A native 1024x768 software
-      framebuffer misses the budget, so the Pi's hardware scaler produces
-      the XGA output. Evidence and host checks:
+      pacing. Measured 2026-12-18 using the app's `PERF` UART command and the
+      PACE/SB telemetry. C-BIOS, Zanac Ex, Space Manbow, Aleste, Xevious,
+      XeGrader, Brunilda, `VDP_512.ROM` and `VDP_INTERLACE.ROM` all held
+      ~60 FPS; render was 1.1-2.7 ms and the optimized blit ~5 ms per frame
+      with a 640x480 internal framebuffer. The external profile is now
+      deliberately generic: HDMI mode/hotplug/drive/boost/overscan are left
+      to firmware/EDID defaults and the app uses its built-in 800x480
+      framebuffer (measured ~5.6 ms blit, still ~60 FPS). A native 1024x768
+      software framebuffer misses the budget, so the hardware scaler is
+      preferred for XGA output. Evidence and host checks:
       `test-images/2026-12-18-pi3-performance/`.
 
 YJK/YAE, V9958-specific horizontal scrolling/masking and later CPU/platform
@@ -448,12 +450,13 @@ results separate in reports.
 
 ### 2026-12-18 (Pi 3 performance and XGA profile)
 
-- The Pi 3 performance gate is closed. External display output is XGA
-  1024x768 (`hdmi_group=2`, `hdmi_mode=16`) with a 640x480 internal
-  framebuffer, because a native 1024x768 software blit is too slow. The
-  optimized scaler, packed raster paths and serial-off heartbeat gate bring
-  all measured workloads to ~60 FPS; see
-  `test-images/2026-12-18-pi3-performance/README.md`.
+- The Pi 3 performance gate is closed. The optimized scaler, packed raster
+  paths and serial-off heartbeat gate bring all measured workloads to
+  ~60 FPS; see `test-images/2026-12-18-pi3-performance/README.md`.
+  The normal external-display profile now leaves HDMI mode/hotplug/drive/
+  boost/overscan at firmware defaults and does not force a framebuffer size
+  (the app default is 800x480). The lab HD31 profile remains fixed at
+  640x480 because it needs a stable capture timing.
 - `PERF` is a read-only UART control command returning render/blit timing
   since the previous call; `tools/hwlab/hwlab_agent.py` treats it as
   read-only for retries.
