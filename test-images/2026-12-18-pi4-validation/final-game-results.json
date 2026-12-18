@@ -1,0 +1,306 @@
+[
+  {
+    "label": "zanacex",
+    "rom": "ROMS/MSX2/zanacex.rom",
+    "load": "+OK loading ROM",
+    "status": "+STATUS frames=513 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=18E5",
+    "video": "VIDEO: ready=1 rgb0=000000 different=4544 hash=638A13B9 fb=800x480 pitch=1600 depth=16 blit=1 fbd=14769 fbh=D499F0A2 fbpx=00000000/00000000",
+    "vdp": "+VDP r0=04 r1=70 r2=03 r3=27 r4=02 r7=F0 r8=08 r9=00 r19=00 r23=00 s0=84 pal1=0,0,0 vram=20,00,00 ls=0",
+    "markers": {},
+    "fps": 60.01,
+    "perf": "+PERF: frames=639 render_avg_us=1876 render_max_us=1878 blit_avg_us=7667 blit_max_us=7685 fb=800x480",
+    "shot": {
+      "bytes": 79400,
+      "device": "/dev/video0",
+      "ok": true,
+      "out": "hwlab/runs/20261218T062445Z-pi4-final-game-zanacex.png",
+      "size": "640x480",
+      "warmup": 30
+    }
+  },
+  {
+    "label": "spmanbow",
+    "rom": "ROMS/MSX2/SPMANBOW.ROM",
+    "load": "+OK loading ROM",
+    "status": "+STATUS frames=495 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=47F9",
+    "video": "VIDEO: ready=1 rgb0=FFFFFF different=1930 hash=3FDF3187 fb=800x480 pitch=1600 depth=16 blit=1 fbd=307200 fbh=447AA1DC fbpx=00000000/0000FFFF",
+    "vdp": "+VDP r0=06 r1=22 r2=1F r3=80 r4=00 r7=0F r8=0A r9=80 r19=00 r23=00 s0=88 pal1=7,3,0 vram=00,00,00 ls=0",
+    "markers": {},
+    "fps": 60.11,
+    "perf": "+PERF: frames=793 render_avg_us=378 render_max_us=429 blit_avg_us=7771 blit_max_us=7868 fb=800x480",
+    "shot": {
+      "bytes": 42742,
+      "device": "/dev/video0",
+      "ok": true,
+      "out": "hwlab/runs/20261218T062524Z-pi4-final-game-spmanbow.png",
+      "size": "640x480",
+      "warmup": 30
+    }
+  },
+  {
+    "label": "aleste",
+    "rom": "ROMS/MSX2/ALESTE.ROM",
+    "load": "+OK loading ROM",
+    "status": "+STATUS frames=521 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=6A34",
+    "video": "VIDEO: ready=1 rgb0=000000 different=431 hash=3F725442 fb=800x480 pitch=1600 depth=16 blit=1 fbd=2358 fbh=F3782BD7 fbpx=00000000/00000000",
+    "vdp": "+VDP r0=0E r1=62 r2=1F r3=00 r4=00 r7=00 r8=0A r9=80 r19=00 r23=00 s0=9F pal1=0,0,0 vram=00,00,00 ls=0",
+    "markers": {},
+    "fps": 60.06,
+    "perf": "+PERF: frames=646 render_avg_us=2687 render_max_us=2722 blit_avg_us=7780 blit_max_us=7872 fb=800x480",
+    "shot": {
+      "bytes": 246562,
+      "device": "/dev/video0",
+      "ok": true,
+      "out": "hwlab/runs/20261218T062600Z-pi4-final-game-aleste.png",
+      "size": "640x480",
+      "warmup": 30
+    }
+  },
+  {
+    "label": "xevious",
+    "rom": "ROMS/MSX2/XEVIOUS.ROM",
+    "load": "+OK loading ROM",
+    "status": "+STATUS frames=517 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=5030",
+    "video": "VIDEO: ready=1 rgb0=000000 different=0 hash=3ECBADC5 fb=800x480 pitch=1600 depth=16 blit=1 fbd=0 fbh=53B94DC5 fbpx=00000000/00000000",
+    "vdp": "+VDP r0=06 r1=62 r2=1F r3=80 r4=00 r7=00 r8=0A r9=80 r19=0D r23=00 s0=9F pal1=7,4,7 vram=00,00,00 ls=0",
+    "markers": {},
+    "fps": 59.94,
+    "perf": "+PERF: frames=644 render_avg_us=422 render_max_us=473 blit_avg_us=7777 blit_max_us=7785 fb=800x480",
+    "shot": {
+      "bytes": 1990,
+      "device": "/dev/video0",
+      "ok": true,
+      "out": "hwlab/runs/20261218T062637Z-pi4-final-game-xevious.png",
+      "size": "640x480",
+      "warmup": 30
+    }
+  },
+  {
+    "label": "xgr1trial",
+    "rom": "ROMS/MSX2/XGR1Trial.rom",
+    "load": "+OK loading ROM",
+    "status": "+STATUS frames=756 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=6B2B",
+    "video": "VIDEO: ready=1 rgb0=000000 different=5925 hash=5E279116 fb=800x480 pitch=1600 depth=16 blit=1 fbd=33949 fbh=EF49B5D8 fbpx=00000000/00000000",
+    "vdp": "+VDP r0=06 r1=60 r2=1F r3=80 r4=00 r7=00 r8=0A r9=80 r19=00 r23=00 s0=9F pal1=0,0,6 vram=CC,CC,CC ls=0",
+    "markers": {},
+    "fps": 60.03,
+    "perf": "+PERF: frames=682 render_avg_us=375 render_max_us=377 blit_avg_us=7786 blit_max_us=7871 fb=800x480",
+    "shot": {
+      "bytes": 106213,
+      "device": "/dev/video0",
+      "ok": true,
+      "out": "hwlab/runs/20261218T062721Z-pi4-final-game-xgr1trial.png",
+      "size": "640x480",
+      "warmup": 30
+    }
+  },
+  {
+    "label": "brunilda",
+    "rom": "ROMS/MSX2/brunilda.rom",
+    "load": "+OK loading ROM",
+    "status": "+STATUS frames=495 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=4238",
+    "video": "VIDEO: ready=1 rgb0=B69191 different=55237 hash=35D82F74 fb=800x480 pitch=1600 depth=16 blit=1 fbd=307200 fbh=832C1697 fbpx=00000000/0000DEDB",
+    "vdp": "+VDP r0=0A r1=60 r2=3F r3=80 r4=00 r7=00 r8=28 r9=8C r19=00 r23=00 s0=9F pal1=1,1,2 vram=BB,BB,BB ls=0",
+    "markers": {},
+    "fps": 60.06,
+    "perf": "+PERF: frames=663 render_avg_us=918 render_max_us=922 blit_avg_us=7674 blit_max_us=7691 fb=800x480",
+    "shot": {
+      "bytes": 361886,
+      "device": "/dev/video0",
+      "ok": true,
+      "out": "hwlab/runs/20261218T062759Z-pi4-final-game-brunilda.png",
+      "size": "640x480",
+      "warmup": 30
+    }
+  },
+  {
+    "label": "vkiller",
+    "rom": "ROMS/MSX2/VKILLER.ROM",
+    "load": "+OK loading ROM",
+    "status": "+STATUS frames=540 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=4859",
+    "video": "VIDEO: ready=1 rgb0=FFFFFF different=1930 hash=3FDF3187 fb=800x480 pitch=1600 depth=16 blit=1 fbd=307200 fbh=447AA1DC fbpx=00000000/0000FFFF",
+    "vdp": "+VDP r0=06 r1=62 r2=1F r3=80 r4=00 r7=00 r8=08 r9=80 r19=00 r23=00 s0=9F pal1=7,5,4 vram=00,FF,FF ls=0",
+    "markers": {},
+    "fps": 59.9,
+    "perf": "+PERF: frames=632 render_avg_us=588 render_max_us=710 blit_avg_us=7783 blit_max_us=7880 fb=800x480",
+    "shot": {
+      "bytes": 270591,
+      "device": "/dev/video0",
+      "ok": true,
+      "out": "hwlab/runs/20261218T062838Z-pi4-final-game-vkiller.png",
+      "size": "640x480",
+      "warmup": 30
+    }
+  },
+  {
+    "label": "gradius",
+    "rom": "ROMS/MSX1/GRADIUS.ROM",
+    "load": "+OK loading ROM",
+    "status": "+STATUS frames=539 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=40E7",
+    "video": "VIDEO: ready=1 rgb0=000000 different=6803 hash=ADBD1A47 fb=800x480 pitch=1600 depth=16 blit=1 fbd=42534 fbh=10DA5241 fbpx=00000000/00000000",
+    "vdp": "+VDP r0=02 r1=62 r2=0E r3=7F r4=07 r7=E0 r8=08 r9=00 r19=00 r23=00 s0=9F pal1=0,0,0 vram=00,00,00 ls=0",
+    "markers": {},
+    "fps": 60.11,
+    "perf": "+PERF: frames=670 render_avg_us=467 render_max_us=469 blit_avg_us=7774 blit_max_us=7864 fb=800x480",
+    "shot": {
+      "bytes": 128913,
+      "device": "/dev/video0",
+      "ok": true,
+      "out": "hwlab/runs/20261218T062917Z-pi4-final-game-gradius.png",
+      "size": "640x480",
+      "warmup": 30
+    }
+  },
+  {
+    "label": "nemesis3",
+    "rom": "ROMS/MSX1/NEMESIS3.ROM",
+    "load": "+OK loading ROM",
+    "status": "+STATUS frames=541 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=4107",
+    "video": "VIDEO: ready=1 rgb0=000000 different=3423 hash=EEB84277 fb=800x480 pitch=1600 depth=16 blit=1 fbd=21527 fbh=DFA1F97E fbpx=00000000/00000000",
+    "vdp": "+VDP r0=02 r1=62 r2=0E r3=7F r4=07 r7=E0 r8=08 r9=00 r19=00 r23=00 s0=D5 pal1=0,0,0 vram=00,00,00 ls=0",
+    "markers": {},
+    "fps": 60.03,
+    "perf": "+PERF: frames=646 render_avg_us=648 render_max_us=675 blit_avg_us=7765 blit_max_us=7784 fb=800x480",
+    "shot": {
+      "bytes": 15197,
+      "device": "/dev/video0",
+      "ok": true,
+      "out": "hwlab/runs/20261218T062957Z-pi4-final-game-nemesis3.png",
+      "size": "640x480",
+      "warmup": 30
+    }
+  },
+  {
+    "label": "pacman",
+    "rom": "ROMS/MSX1/PACMAN.ROM",
+    "load": "+OK loading ROM",
+    "status": "+STATUS frames=513 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=41B5",
+    "video": "VIDEO: ready=1 rgb0=000000 different=4270 hash=9ECFB36F fb=800x480 pitch=1600 depth=16 blit=1 fbd=26315 fbh=F51854C6 fbpx=00000000/00000000",
+    "vdp": "+VDP r0=00 r1=62 r2=0F r3=FE r4=04 r7=00 r8=08 r9=00 r19=00 r23=00 s0=9F pal1=0,0,0 vram=00,00,00 ls=0",
+    "markers": {},
+    "fps": 60.06,
+    "perf": "+PERF: frames=627 render_avg_us=563 render_max_us=565 blit_avg_us=7773 blit_max_us=7847 fb=800x480",
+    "shot": {
+      "bytes": 81394,
+      "device": "/dev/video0",
+      "ok": true,
+      "out": "hwlab/runs/20261218T063031Z-pi4-final-game-pacman.png",
+      "size": "640x480",
+      "warmup": 30
+    }
+  },
+  {
+    "label": "goonies",
+    "rom": "ROMS/MSX1/GOONIES.ROM",
+    "load": "+OK loading ROM",
+    "status": "+STATUS frames=499 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=40B5",
+    "video": "VIDEO: ready=1 rgb0=000000 different=5288 hash=9EAA3B64 fb=800x480 pitch=1600 depth=16 blit=1 fbd=32444 fbh=709D2147 fbpx=00000000/00000000",
+    "vdp": "+VDP r0=02 r1=62 r2=0E r3=7F r4=07 r7=E0 r8=08 r9=00 r19=00 r23=00 s0=9F pal1=0,0,0 vram=00,00,00 ls=0",
+    "markers": {},
+    "fps": 60.02,
+    "perf": "+PERF: frames=633 render_avg_us=606 render_max_us=617 blit_avg_us=7765 blit_max_us=7786 fb=800x480",
+    "shot": {
+      "bytes": 273076,
+      "device": "/dev/video0",
+      "ok": true,
+      "out": "hwlab/runs/20261218T063107Z-pi4-final-game-goonies.png",
+      "size": "640x480",
+      "warmup": 30
+    }
+  },
+  {
+    "label": "f1spirit",
+    "rom": "ROMS/MSX1/F1SPIRIT.ROM",
+    "load": "+OK loading ROM",
+    "status": "+STATUS frames=501 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=413E",
+    "video": "VIDEO: ready=1 rgb0=000000 different=43008 hash=5FB09700 fb=800x480 pitch=1600 depth=16 blit=1 fbd=268800 fbh=DA45CC3C fbpx=00000000/0000FFFF",
+    "vdp": "+VDP r0=02 r1=62 r2=0E r3=7F r4=07 r7=E0 r8=08 r9=00 r19=00 r23=00 s0=80 pal1=0,0,0 vram=EF,00,00 ls=0",
+    "markers": {},
+    "fps": 59.96,
+    "perf": "+PERF: frames=664 render_avg_us=532 render_max_us=590 blit_avg_us=7778 blit_max_us=7869 fb=800x480",
+    "shot": {
+      "bytes": 139710,
+      "device": "/dev/video0",
+      "ok": true,
+      "out": "hwlab/runs/20261218T063145Z-pi4-final-game-f1spirit.png",
+      "size": "640x480",
+      "warmup": 30
+    }
+  },
+  {
+    "label": "salamander",
+    "rom": "ROMS/MSX1/salamand.rom",
+    "load": "+OK loading ROM",
+    "status": "+STATUS frames=551 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=710D",
+    "video": "VIDEO: ready=1 rgb0=000000 different=6188 hash=16EDA255 fb=800x480 pitch=1600 depth=16 blit=1 fbd=38297 fbh=D7CFF8D9 fbpx=00000000/00000000",
+    "vdp": "+VDP r0=02 r1=62 r2=0E r3=7F r4=07 r7=E0 r8=08 r9=00 r19=00 r23=00 s0=9F pal1=0,0,0 vram=00,00,00 ls=0",
+    "markers": {},
+    "fps": 59.95,
+    "perf": "+PERF: frames=651 render_avg_us=603 render_max_us=635 blit_avg_us=7764 blit_max_us=7774 fb=800x480",
+    "shot": {
+      "bytes": 115944,
+      "device": "/dev/video0",
+      "ok": true,
+      "out": "hwlab/runs/20261218T063223Z-pi4-final-game-salamander.png",
+      "size": "640x480",
+      "warmup": 30
+    }
+  },
+  {
+    "label": "desolato",
+    "rom": "ROMS/MSX1/desolato.rom",
+    "load": "+OK loading ROM",
+    "status": "+STATUS frames=531 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=916C",
+    "video": "VIDEO: ready=1 rgb0=000000 different=3558 hash=B83F83DF fb=800x480 pitch=1600 depth=16 blit=1 fbd=22760 fbh=9A46BF39 fbpx=00000000/00000000",
+    "vdp": "+VDP r0=02 r1=22 r2=06 r3=FF r4=03 r7=01 r8=08 r9=00 r19=00 r23=00 s0=1F pal1=0,0,0 vram=00,00,00 ls=1",
+    "markers": {},
+    "fps": 59.78,
+    "perf": "+PERF: frames=651 render_avg_us=583 render_max_us=635 blit_avg_us=7764 blit_max_us=7778 fb=800x480",
+    "shot": {
+      "bytes": 153697,
+      "device": "/dev/video0",
+      "ok": true,
+      "out": "hwlab/runs/20261218T063301Z-pi4-final-game-desolato.png",
+      "size": "640x480",
+      "warmup": 30
+    }
+  },
+  {
+    "label": "f1spiri2",
+    "rom": "ROMS/MSX1/f1spiri2.rom",
+    "load": "+OK loading ROM",
+    "status": "+STATUS frames=532 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=413E",
+    "video": "VIDEO: ready=1 rgb0=000000 different=43008 hash=5FB09700 fb=800x480 pitch=1600 depth=16 blit=1 fbd=268800 fbh=DA45CC3C fbpx=00000000/0000FFFF",
+    "vdp": "+VDP r0=02 r1=62 r2=0E r3=7F r4=07 r7=E0 r8=08 r9=00 r19=00 r23=00 s0=80 pal1=0,0,0 vram=EF,00,00 ls=0",
+    "markers": {},
+    "fps": 60.03,
+    "perf": "+PERF: frames=651 render_avg_us=526 render_max_us=591 blit_avg_us=7765 blit_max_us=7781 fb=800x480",
+    "shot": {
+      "bytes": 138331,
+      "device": "/dev/video0",
+      "ok": true,
+      "out": "hwlab/runs/20261218T063339Z-pi4-final-game-f1spiri2.png",
+      "size": "640x480",
+      "warmup": 30
+    }
+  },
+  {
+    "label": "hero",
+    "rom": "ROMS/MSX1/hero.rom",
+    "load": "+OK loading ROM",
+    "status": "+STATUS frames=654 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=80E8",
+    "video": "VIDEO: ready=1 rgb0=000000 different=1513 hash=48B3E50E fb=800x480 pitch=1600 depth=16 blit=1 fbd=9296 fbh=8C790D3B fbpx=00000000/00000000",
+    "vdp": "+VDP r0=02 r1=62 r2=06 r3=FF r4=03 r7=01 r8=08 r9=00 r19=00 r23=00 s0=80 pal1=0,0,0 vram=00,3E,01 ls=0",
+    "markers": {},
+    "fps": 60.05,
+    "perf": "+PERF: frames=701 render_avg_us=468 render_max_us=469 blit_avg_us=7764 blit_max_us=7773 fb=800x480",
+    "shot": {
+      "bytes": 36390,
+      "device": "/dev/video0",
+      "ok": true,
+      "out": "hwlab/runs/20261218T063424Z-pi4-final-game-hero.png",
+      "size": "640x480",
+      "warmup": 30
+    }
+  }
+]

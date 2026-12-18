@@ -1,0 +1,14 @@
+{
+  "image": "msx-pi4.img",
+  "sha256": "2a2cc8c806b62c1ff6b8e6f05e2802ddff3777ed8deae24b6bae69254f1dd725",
+  "rom": "ROMS/MSX2/SPMANBOW.ROM",
+  "input_before": "VIDEO: ready=1 rgb0=FFFFFF different=862 hash=5378DDA2 fb=800x480 pitch=1600 depth=16 blit=1",
+  "hold": "+OK",
+  "input_after": "VIDEO: ready=1 rgb0=000000 different=8321 hash=5256C213 fb=800x480 pitch=1600 depth=16 blit=1",
+  "capture_request": "SHOT -> +OK",
+  "capture_triplets": [
+    "F00004F9.PPM/VDS/CMD",
+    "F00006DF.PPM/VDS/CMD"
+  ],
+  "capture_directory_behavior": "MSX/CAPTURE unavailable; kernel logged root fallback and 'UI: capture files written'"
+}

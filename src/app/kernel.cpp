@@ -702,6 +702,17 @@ CKernel::CKernel (void):
 {
 	diag_uart ('9');	// all member ctors (incl. m_VCHIQ) completed
 
+#if RASPPI == 4
+	// The CM4S has no 3.5 mm jack, and Circle's AUTO audio destination does
+	// not drive HDMI on this module. Default to explicit HDMI so audio works
+	// without opening the overlay menu.
+	if (CMachineInfo::Get ()->GetMachineModel () == MachineModelCM4S)
+	{
+		m_nAudioDest = MSX_OUTPUT_HDMI;
+		m_nAudioDestReq = MSX_OUTPUT_HDMI;
+	}
+#endif
+
 	m_sRomPath[0] = '\0';
 	m_sBrowserDir[0] = '\0';
 	m_sBrowserReqDir[0] = '\0';

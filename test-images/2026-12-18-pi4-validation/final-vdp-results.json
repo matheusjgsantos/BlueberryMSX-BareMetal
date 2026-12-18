@@ -1,0 +1,86 @@
+[
+  {
+    "label": "vdp512",
+    "rom": "VDP_512.ROM",
+    "load": "+OK loading ROM",
+    "status": "+STATUS frames=1076 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=4013",
+    "video": "VIDEO: ready=1 rgb0=000000 different=81408 hash=7A3BD3C5 fb=800x480 pitch=1600 depth=16 blit=1 fbd=230400 fbh=311C41C5 fbpx=00000000/00000000",
+    "vdp": "+VDP r0=08 r1=40 r2=00 r3=80 r4=00 r7=00 r8=02 r9=80 r19=00 r23=00 s0=C8 pal1=0,7,0 vram=00,00,00 ls=0",
+    "markers": {
+      "C100": "+PEEK C100=A5"
+    },
+    "fps": 59.76,
+    "perf": "+PERF: frames=1260 render_avg_us=659 render_max_us=660 blit_avg_us=7674 blit_max_us=7687 fb=800x480",
+    "shot": {
+      "bytes": 7159,
+      "device": "/dev/video0",
+      "ok": true,
+      "out": "hwlab/runs/20261218T062043Z-pi4-final-vdp-vdp512.png",
+      "size": "640x480",
+      "warmup": 30
+    }
+  },
+  {
+    "label": "vdpinterlace",
+    "rom": "VDP_INTERLACE.ROM",
+    "load": "+OK loading ROM",
+    "status": "+STATUS frames=1276 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=4122",
+    "video": "VIDEO: ready=1 rgb0=00FF00 different=0 hash=D66BEDC5 fb=800x480 pitch=1600 depth=16 blit=1 fbd=307200 fbh=22C47365 fbpx=00000000/000007E0",
+    "vdp": "+VDP r0=06 r1=40 r2=20 r3=80 r4=00 r7=00 r8=02 r9=8C r19=00 r23=00 s0=C8 pal1=0,7,0 vram=11,11,11 ls=0",
+    "markers": {
+      "C100": "+PEEK C100=01",
+      "C101": "+PEEK C101=01",
+      "C103": "+PEEK C103=8E"
+    },
+    "fps": 59.86,
+    "perf": "+PERF: frames=640 render_avg_us=369 render_max_us=371 blit_avg_us=7777 blit_max_us=7792 fb=800x480",
+    "shot": {
+      "bytes": 4174,
+      "device": "/dev/video0",
+      "ok": true,
+      "out": "hwlab/runs/20261218T062243Z-pi4-final-vdp-vdpinterlace.png",
+      "size": "640x480",
+      "warmup": 30
+    }
+  },
+  {
+    "label": "vdpcommand",
+    "rom": "VDP_COMMAND.ROM",
+    "load": "+OK loading ROM",
+    "status": "+STATUS frames=488 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=4013",
+    "video": "VIDEO: ready=1 rgb0=000000 different=1024 hash=7E919DC5 fb=800x480 pitch=1600 depth=16 blit=1 fbd=6400 fbh=66F6CDC5 fbpx=00000000/00000000",
+    "vdp": "+VDP r0=06 r1=40 r2=00 r3=80 r4=00 r7=00 r8=02 r9=00 r19=00 r23=00 s0=C8 pal1=0,7,0 vram=00,00,11 ls=0",
+    "markers": {
+      "C100": "+PEEK C100=A5"
+    },
+    "fps": 60.02,
+    "perf": "+PERF: frames=652 render_avg_us=354 render_max_us=355 blit_avg_us=7773 blit_max_us=7851 fb=800x480",
+    "shot": {
+      "bytes": 4836,
+      "device": "/dev/video0",
+      "ok": true,
+      "out": "hwlab/runs/20261218T062321Z-pi4-final-vdp-vdpcommand.png",
+      "size": "640x480",
+      "warmup": 30
+    }
+  },
+  {
+    "label": "vdpregsplit",
+    "rom": "VDP_REG_SPLIT.ROM",
+    "load": "+OK loading ROM",
+    "status": "+STATUS frames=506 paused=0 menu=0 machine=1 cart=ROM FROM FILE pc=4242",
+    "video": "VIDEO: ready=1 rgb0=FF0000 different=48000 hash=75AD49C5 fb=800x480 pitch=1600 depth=16 blit=1 fbd=272320 fbh=5B041605 fbpx=00000000/0000001F",
+    "vdp": "+VDP r0=00 r1=40 r2=06 r3=80 r4=00 r7=03 r8=02 r9=80 r19=90 r23=00 s0=9F pal1=0,7,0 vram=00,01,F1 ls=0",
+    "markers": {},
+    "fps": 60.01,
+    "perf": "+PERF: frames=651 render_avg_us=460 render_max_us=463 blit_avg_us=7775 blit_max_us=7785 fb=800x480",
+    "shot": {
+      "bytes": 6550,
+      "device": "/dev/video0",
+      "ok": true,
+      "out": "hwlab/runs/20261218T062357Z-pi4-final-vdp-vdpregsplit.png",
+      "size": "640x480",
+      "warmup": 30
+    }
+  }
+]

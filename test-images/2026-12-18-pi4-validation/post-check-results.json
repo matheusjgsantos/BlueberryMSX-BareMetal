@@ -1,0 +1,36 @@
+{
+  "load_spmanbow": "+OK loading ROM",
+  "input_before": "VIDEO: ready=1 rgb0=FFFFFF different=1930 hash=3FDF3187 fb=800x480 pitch=1600 depth=16 blit=1 fbd=307200 fbh=447AA1DC fbpx=00000000/0000FFFF",
+  "hold_space": "+OK",
+  "input_after": "VIDEO: ready=1 rgb0=000000 different=25729 hash=645AA04D fb=800x480 pitch=1600 depth=16 blit=1 fbd=146727 fbh=2627A036 fbpx=00000000/00000012",
+  "input_shot": {
+    "bytes": 277475,
+    "device": "/dev/video0",
+    "ok": true,
+    "out": "hwlab/runs/20261218T055316Z-pi4-input-spmanbow.png",
+    "size": "640x480",
+    "warmup": 30
+  },
+  "capture_request": "+OK",
+  "capture_video": "VIDEO: ready=1 rgb0=000000 different=26082 hash=4383C1E9 fb=800x480 pitch=1600 depth=16 blit=1 fbd=148521 fbh=9A49C0EE fbpx=00000000/0000213B",
+  "load_zanac": "+OK loading ROM",
+  "audio_video": "VIDEO: ready=1 rgb0=000000 different=4544 hash=638A13B9 fb=800x480 pitch=1600 depth=16 blit=1 fbd=14769 fbh=D499F0A2 fbpx=00000000/00000000",
+  "audio_volume": "[aist#0:0/pcm_s16le @ 0x55d48e828400] Guessed Channel Layout: stereo\nInput #0, wav, from '/tmp/pi4-game-audio.wav':\n  Metadata:\n    encoder         : Lavf63.16.100\n  Duration: 00:00:04.99, bitrate: 1536 kb/s\n  Stream #0:0: Audio: pcm_s16le ([1][0][0][0] / 0x0001), 48000 Hz, stereo, s16, 1536 kb/s\n[Parsed_volumedetect_0 @ 0x55d48e8c3e00] n_samples: 0\nStream mapping:\n  Stream #0:0 -> #0:0 (pcm_s16le (native) -> pcm_s16le (native))\nPress [q] to stop, [?] for help\nOutput #0, null, to 'pipe:':\n  Metadata:\n    encoder         : Lavf63.16.100\n  Stream #0:0: Audio: pcm_s16le, 48000 Hz, stereo, s16, 1536 kb/s\n    Metadata:\n      encoder         : Lavc63.24.100 pcm_s16le\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] n_samples: 478816\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] mean_volume: -85.5 dB\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] max_volume: -31.9 dB\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_31db: 2\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_32db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_33db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_34db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_35db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_36db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_37db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_38db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_39db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_40db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_41db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_42db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_43db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_44db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_45db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_46db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_47db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_48db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_49db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_50db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_51db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_52db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_53db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_54db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_55db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_56db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_57db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_58db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_59db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_60db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_61db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_62db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_63db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_64db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_65db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_66db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_67db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_68db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_69db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_70db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_71db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_72db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_73db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_74db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_75db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_76db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_77db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_78db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_79db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_80db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_81db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_82db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_83db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_84db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_85db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_86db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_87db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_88db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_89db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_90db: 0\n[Parsed_volumedetect_0 @ 0x7f7f2c001e40] histogram_91db: 478814\n[out#0/null @ 0x55d48e8c1dc0] video:0KiB audio:935KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: unknown\nsize=N/A time=00:00:04.98 bitrate=N/A speed= 203x elapsed=0:00:00.02    \n",
+  "reset": "+OK",
+  "serial_capture": {
+    "baud": 115200,
+    "bytes": 150,
+    "duration_s": 36.071,
+    "exit": "timeout",
+    "fatals": [],
+    "lines": 2,
+    "log": "hwlab/runs/20261218T055357Z-pi4-audio-serial.log",
+    "milestones": {},
+    "ok": true,
+    "port": "/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0",
+    "raw": "hwlab/runs/20261218T055357Z-pi4-audio-serial.bin",
+    "seconds_requested": 36.0,
+    "until": null,
+    "until_matched": false
+  }
+}

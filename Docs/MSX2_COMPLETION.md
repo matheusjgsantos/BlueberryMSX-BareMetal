@@ -466,6 +466,46 @@ results separate in reports.
   since the previous call; `tools/hwlab/hwlab_agent.py` treats it as
   read-only for retries.
 
+### 2026-12-18 (Pi 4 / CM4S clean build and hardware matrix)
+
+- The lab carrier now uses a **Compute Module 4S 1 GB**. A clean
+  `RASPPI=4` Circle/addon/app build was produced in the isolated
+  `/data/Projects/MSX/circle-v9938-test-build` tree (Circle FAT/USB changes
+  synchronized first; 0 `sdhost` symbols, `_end=0x001be8b8 <= 0x208000`).
+  Final image `test-images/2026-12-18-pi4-validation/msx-pi4.img`, 652,264
+  bytes, SHA-256
+  `2a2cc8c806b62c1ff6b8e6f05e2802ddff3777ed8deae24b6bae69254f1dd725`.
+  `src/app` was then clean-rebuilt back to `RASPPI=3`.
+- The original CM4 boot failure was a card-payload error: `config.txt`
+  selected `msx-pi4.img` and `armstub7-rpi4.bin`, but both were absent.
+  Boot-partition-only deployment restored them. The final image and config
+  are in the test-image bundle with checksum manifest.
+- Final-image hardware matrix passed: `VDP_512` (59.76 FPS), interlace
+  (59.86), command (60.02) and register split (60.01); all 16 tested MSX1/
+  MSX2 cartridges booted from the data partition and held 59.78-60.11 FPS
+  (Zanac Ex, Space Manbow, Aleste, Xevious, XeGrader, Brunilda, V-Killer,
+  Gradius, Nemesis 3, Pac-Man, Goonies, F1 Spirit, Salamander, Desolato,
+  F1 Spirit II, Hero). C-BIOS measured 59.99 FPS, ~0.54 ms render and
+  ~7.76 ms blit at 800x480.
+- UART input, SD reads and ALT+F10 capture were exercised on the final image.
+  `HOLD SPACE 500` changed Space Manbow's framebuffer hash/state; `SHOT`
+  wrote new PPM/VDS/CMD triplets with the root fallback (the configured
+  `MSX/CAPTURE` directory was unavailable). Evidence and `BOOT.LOG` are in
+  `test-images/2026-12-18-pi4-validation/`.
+- **CM4S caveats:** Circle 51's RASPPI=4 USB stack does not support this
+  module's DWC2 USB; external xHCI initialization fails and the internal
+  xHCI experiment hangs in `read16(ARM_XHCI0_BASE + HCIVERSION)`. Physical
+  USB keyboard/joystick validation therefore remains open for a Pi 4B/CM4
+  (or a future CM4S DWC2 port). UART remote input is verified. The HD31 must
+  be actively streaming before power-on or its missing EDID stalls display
+  initialization; normal displays are unaffected.
+- CM4S audio defaults to HDMI through the existing deferred
+  `m_nAudioDestReq` path (the module has no 3.5 mm jack and AUTO does not
+  drive HDMI there). With the forced lab HDMI timing, gameplay audio is
+  non-silent (97.9% non-zero samples, peak 11588). The generic EDID profile
+  remains the release configuration; audio through a normal HDMI display
+  with audio EDID still needs validation.
+
 ### 2026-12-15 (lattepanda setup and first MSX2 provisioning; hardware verification incomplete)
 
 - The remote lab host moved to `matheusjgsantos@lattepanda.local`.
