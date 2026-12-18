@@ -1,0 +1,424 @@
+--- a/lib/usb/Makefile
++++ b/lib/usb/Makefile
+@@ -32,7 +32,12 @@
+ 	  usbstandardhub.o usbstring.o usbserial.o usbserialhost.o usbserialch341.o usbserialcp210x.o \
+ 	  usbserialpl2303.o usbserialft231x.o usbserialcdc.o usbtouchscreen.o dwhciregister.o
+ 
+-ifneq ($(filter 1 2 3,$(RASPPI)),)
++ifeq ($(strip $(CM4S_DWHCI)),1)
++CFLAGS	+= -DCM4S_DWHCI
++OBJS	+= dwhcidevice.o dwhciframeschednper.o dwhciframeschednsplit.o dwhciframeschedper.o \
++	   dwhcirootport.o dwhcixactqueue.o dwhcicompletionqueue.o \
++	   dwhcixferstagedata.o dwhciframeschediso.o
++else ifneq ($(filter 1 2 3,$(RASPPI)),)
+ OBJS	+= dwhcidevice.o dwhciframeschednper.o dwhciframeschednsplit.o dwhciframeschedper.o \
+ 	   dwhcirootport.o dwhcixactqueue.o dwhcicompletionqueue.o \
+ 	   dwhcixferstagedata.o dwhciframeschediso.o
+--- a/lib/usb/usbaudiostreaming.cpp
++++ b/lib/usb/usbaudiostreaming.cpp
+@@ -288,7 +288,7 @@
+ 
+ 	m_bIsOutput = (pEndpointDesc->bEndpointAddress & 0x80) == 0x00;
+ 
+-#if RASPPI <= 3
++#if RASPPI <= 3 || defined (CM4S_DWHCI)
+ 	if (!m_bIsOutput)
+ 	{
+ 		LOGWARN ("USB audio input is not supported");
+--- a/lib/usb/usbdevice.cpp
++++ b/lib/usb/usbdevice.cpp
+@@ -34,7 +34,7 @@
+ 
+ static const char FromDevice[] = "usbdev";
+ 
+-#if RASPPI <= 3
++#if RASPPI <= 3 || defined (CM4S_DWHCI)
+ CNumberPool CUSBDevice::s_DeviceAddressPool (USB_FIRST_DEDICATED_ADDRESS, USB_MAX_ADDRESS);
+ #endif
+ 
+@@ -56,7 +56,7 @@
+ 	assert (m_pHost != 0);
+ 	assert (m_pRootPort != 0);
+ 
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+         m_nRootHubPortID = m_pRootPort->GetPortID ();
+ 	m_nRouteString = 0;
+ #endif
+@@ -90,7 +90,7 @@
+ 	CUSBDevice *pHubDevice = pHub->GetDevice ();
+ 	assert (pHubDevice != 0);
+ 
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 	m_nRootHubPortID = pHubDevice->GetRootHubPortID ();
+ 	m_nRouteString = AppendPortToRouteString (pHubDevice->GetRouteString (), nHubPortIndex+1);
+ #endif
+@@ -143,7 +143,7 @@
+ 		delete pNames;
+ 	}
+ 
+-#if RASPPI <= 3
++#if RASPPI <= 3 || defined (CM4S_DWHCI)
+ 	if (m_ucAddress != USB_DEFAULT_ADDRESS)
+ 	{
+ 		s_DeviceAddressPool.FreeNumber (m_ucAddress);
+@@ -167,7 +167,7 @@
+ 
+ boolean CUSBDevice::Initialize (void)
+ {
+-#if RASPPI <= 3 && defined (REALTIME) && !defined (USE_USB_SOF_INTR)
++#if RASPPI <= 3 || defined (CM4S_DWHCI) && defined (REALTIME) && !defined (USE_USB_SOF_INTR)
+ 	if (m_Speed != USBSpeedHigh)
+ 	{
+ 		LogWrite (LogWarning, "Device speed is not allowed with REALTIME"
+@@ -236,7 +236,7 @@
+ 	//debug_hexdump (m_pDeviceDesc, sizeof *m_pDeviceDesc, FromDevice);
+ #endif
+ 
+-#if RASPPI <= 3
++#if RASPPI <= 3 || defined (CM4S_DWHCI)
+ 	unsigned nAddress = s_DeviceAddressPool.AllocateNumber (FALSE);
+ 	if (nAddress == CNumberPool::Invalid)
+ 	{
+@@ -628,7 +628,7 @@
+ 
+ void CUSBDevice::SetAddress (u8 ucAddress)
+ {
+-#if RASPPI <= 3
++#if RASPPI <= 3 || defined (CM4S_DWHCI)
+ 	assert (ucAddress <= USB_MAX_ADDRESS);
+ #else
+ 	assert (XHCI_IS_SLOTID (ucAddress));
+@@ -719,7 +719,7 @@
+ 	assert (pMessage != 0);
+ 
+ 	CString Source;
+-#if RASPPI <= 3
++#if RASPPI <= 3 || defined (CM4S_DWHCI)
+ 	Source.Format ("%s%u-%u", FromDevice, (unsigned) m_ucHubAddress, (unsigned) m_ucHubPortNumber);
+ #else
+ 	Source.Format ("%s%u", FromDevice, m_nRootHubPortID);
+@@ -747,7 +747,7 @@
+ 	va_end (var);
+ }
+ 
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 
+ u32 CUSBDevice::AppendPortToRouteString (u32 nRouteString, unsigned nPort)
+ {
+--- a/lib/usb/usbdevicefactory.cpp
++++ b/lib/usb/usbdevicefactory.cpp
+@@ -180,7 +180,7 @@
+ 	}
+ #endif
+ #ifndef EXCLUDE_USB_AUDIO
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 	else if (   pName->Compare ("int1-1-0") == 0
+ 		 || pName->Compare ("int1-1-20") == 0)
+ 	{
+--- a/lib/usb/usbendpoint.cpp
++++ b/lib/usb/usbendpoint.cpp
+@@ -28,14 +28,14 @@
+ 	m_Type (EndpointTypeControl),
+ 	m_bDirectionIn (FALSE),
+ 	m_nMaxPacketSize (USB_DEFAULT_MAX_PACKET_SIZE)
+-#if RASPPI <= 3
++#if RASPPI <= 3 || defined (CM4S_DWHCI)
+ 	, m_nInterval (1),
+ 	m_NextPID (USBPIDSetup)
+ #endif
+ {
+ 	assert (m_pDevice != 0);
+ 
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 	m_pXHCIEndpoint = new CXHCIEndpoint ((CXHCIUSBDevice *) m_pDevice,
+ 					     (CXHCIDevice *) m_pDevice->GetHost ());
+ #endif
+@@ -43,7 +43,7 @@
+ 
+ CUSBEndpoint::CUSBEndpoint (CUSBDevice *pDevice, const TUSBEndpointDescriptor *pDesc)
+ :	m_pDevice (pDevice)
+-#if RASPPI <= 3
++#if RASPPI <= 3 || defined (CM4S_DWHCI)
+ 	, m_nInterval (1),
+ 	m_NextPID (USBPIDData0)
+ #endif
+@@ -77,7 +77,7 @@
+ 	m_bDirectionIn   = pDesc->bEndpointAddress & 0x80 ? TRUE : FALSE;
+ 	m_nMaxPacketSize = pDesc->wMaxPacketSize & 0x7FF;
+ 
+-#if RASPPI <= 3
++#if RASPPI <= 3 || defined (CM4S_DWHCI)
+ 	if (   m_Type == EndpointTypeInterrupt
+ 	    || m_Type == EndpointTypeIsochronous)
+ 	{
+@@ -133,7 +133,7 @@
+ 			m_nMaxPacketSize = 8;
+ 		}
+ 
+-#if RASPPI <= 3
++#if RASPPI <= 3 || defined (CM4S_DWHCI)
+ #ifdef USE_USB_SOF_INTR
+ 		m_nInterval = 1;
+ #else
+@@ -142,7 +142,7 @@
+ #endif
+ 	}
+ 
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 	m_pXHCIEndpoint = new CXHCIEndpoint ((CXHCIUSBDevice *) m_pDevice, pDesc,
+ 					     (CXHCIDevice *) m_pDevice->GetHost ());
+ #endif
+@@ -150,7 +150,7 @@
+ 
+ CUSBEndpoint::~CUSBEndpoint (void)
+ {
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 	delete m_pXHCIEndpoint;
+ 	m_pXHCIEndpoint = 0;
+ #endif
+@@ -183,7 +183,7 @@
+ {
+ 	m_nMaxPacketSize = nMaxPacketSize;
+ 
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 	assert (m_pXHCIEndpoint != 0);
+ 	return m_pXHCIEndpoint->SetMaxPacketSize (nMaxPacketSize);
+ #else
+@@ -196,7 +196,7 @@
+ 	return m_nMaxPacketSize;
+ }
+ 
+-#if RASPPI <= 3
++#if RASPPI <= 3 || defined (CM4S_DWHCI)
+ 
+ unsigned CUSBEndpoint::GetInterval (void) const
+ {
+@@ -265,7 +265,7 @@
+ 
+ void CUSBEndpoint::ResetPID (void)
+ {
+-#if RASPPI <= 3
++#if RASPPI <= 3 || defined (CM4S_DWHCI)
+ 	assert (   m_Type == EndpointTypeControl
+ 		|| m_Type == EndpointTypeBulk);
+ 
+@@ -273,7 +273,7 @@
+ #endif
+ }
+ 
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 
+ CXHCIEndpoint *CUSBEndpoint::GetXHCIEndpoint (void)
+ {
+--- a/lib/usb/usbfloppydevice.cpp
++++ b/lib/usb/usbfloppydevice.cpp
+@@ -468,7 +468,7 @@
+ 			return 0;
+ 		}
+ 
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 		if (!GetEndpoint0 ()->GetXHCIEndpoint ()->ResetFromHalted ())
+ 		{
+ 			LOGERR ("Endpoint reset failed");
+--- a/lib/usb/usbserialhost.cpp
++++ b/lib/usb/usbserialhost.cpp
+@@ -130,7 +130,7 @@
+ 	assert (pBuffer != 0);
+ 	assert (nCount > 0);
+ 
+-#if RASPPI <= 3
++#if RASPPI <= 3 || defined (CM4S_DWHCI)
+ 	// USB host controller does not allow concurrent split transactions
+ 	// to same device. Thus wait for completion of pending IN request.
+ 	do
+--- a/lib/usb/usbstandardhub.cpp
++++ b/lib/usb/usbstandardhub.cpp
+@@ -40,7 +40,7 @@
+ 	m_pStatusChangeBuffer (0),
+ 	m_nPorts (0),
+ 	m_bPowerIsOn (FALSE)
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 	, m_pHubInfo (0)
+ #endif
+ 	, m_nDeviceNumber (0)		// not assigned
+@@ -62,7 +62,7 @@
+ 		s_DeviceNumberPool.FreeNumber (m_nDeviceNumber);
+ 	}
+ 
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 	delete m_pHubInfo;
+ 	m_pHubInfo = 0;
+ #endif
+@@ -128,7 +128,7 @@
+ 		return FALSE;
+ 	}
+ 
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 	m_pHubInfo = new TUSBHubInfo;
+ 	assert (m_pHubInfo != 0);
+ 
+@@ -232,7 +232,7 @@
+ 	return TRUE;
+ }
+ 
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 
+ const TUSBHubInfo *CUSBStandardHub::GetHubInfo (void) const
+ {
+@@ -372,7 +372,7 @@
+ 		}
+ 
+ 		assert (m_pDevice[nPort] == 0);
+-#if RASPPI <= 3
++#if RASPPI <= 3 || defined (CM4S_DWHCI)
+ 		m_pDevice[nPort] = new CUSBDevice (pHost, Speed, this, nPort);
+ #else
+ 		m_pDevice[nPort] = new CXHCIUSBDevice ((CXHCIDevice *) pHost, Speed, this, nPort);
+--- a/include/circle/usb/usbdevice.h
++++ b/include/circle/usb/usbdevice.h
+@@ -82,7 +82,7 @@
+ 
+ 	void LogWrite (TLogSeverity Severity, const char *pMessage, ...);
+ 
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 	virtual boolean EnableHubFunction (void) = 0;
+ 
+ 	unsigned GetRootHubPortID (void) const		{ return m_nRootHubPortID; }
+@@ -99,7 +99,7 @@
+ 	void SetAddress (u8 ucAddress);		// xHCI: set slot ID
+ 
+ private:
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 	static u32 AppendPortToRouteString (u32 nRouteString, unsigned nPort);
+ #endif
+ 
+@@ -125,12 +125,12 @@
+ 
+ 	CUSBFunction *m_pFunction[USBDEV_MAX_FUNCTIONS];
+ 
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 	unsigned m_nRootHubPortID;
+ 	u32	 m_nRouteString;
+ #endif
+ 
+-#if RASPPI <= 3
++#if RASPPI <= 3 || defined (CM4S_DWHCI)
+ 	static CNumberPool s_DeviceAddressPool;
+ #endif
+ };
+--- a/include/circle/usb/usbendpoint.h
++++ b/include/circle/usb/usbendpoint.h
+@@ -49,7 +49,7 @@
+ 	boolean SetMaxPacketSize (u32 nMaxPacketSize);
+ 	u32 GetMaxPacketSize (void) const;
+ 
+-#if RASPPI <= 3
++#if RASPPI <= 3 || defined (CM4S_DWHCI)
+ 	unsigned GetInterval (void) const;		// Milliseconds
+ 
+ 	TUSBPID GetNextPID (boolean bStatusStage);
+@@ -57,7 +57,7 @@
+ #endif
+ 	void ResetPID (void);
+ 
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 	CXHCIEndpoint *GetXHCIEndpoint (void);
+ #endif
+ 
+@@ -67,12 +67,12 @@
+ 	TEndpointType	 m_Type;
+ 	boolean		 m_bDirectionIn;
+ 	u32		 m_nMaxPacketSize;
+-#if RASPPI <= 3
++#if RASPPI <= 3 || defined (CM4S_DWHCI)
+ 	unsigned	 m_nInterval;			// Milliseconds
+ 	TUSBPID		 m_NextPID;
+ #endif
+ 
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 	CXHCIEndpoint	*m_pXHCIEndpoint;
+ #endif
+ };
+--- a/include/circle/usb/usbfunction.h
++++ b/include/circle/usb/usbfunction.h
+@@ -67,7 +67,7 @@
+ 
+ 	const TUSBInterfaceDescriptor *GetInterfaceDescriptor (void) const;
+ 
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 	// returns 0 if this is not a hub function
+ 	virtual const TUSBHubInfo *GetHubInfo (void) const	{ return 0; }
+ #endif
+--- a/include/circle/usb/usbhcidevice.h
++++ b/include/circle/usb/usbhcidevice.h
+@@ -23,7 +23,7 @@
+ /// \class CUSBHCIDevice
+ /// \brief Alias for CDWHCIDevice, CXHCIDevice or CUSBSubSystem, depending on Raspberry Pi model
+ 
+-#if RASPPI <= 3
++#if RASPPI <= 3 || defined (CM4S_DWHCI)
+ 	#include <circle/usb/dwhcidevice.h>
+ 	#define CUSBHCIDevice	CDWHCIDevice
+ #elif RASPPI == 4
+--- a/include/circle/usb/usbhcirootport.h
++++ b/include/circle/usb/usbhcirootport.h
+@@ -32,7 +32,7 @@
+ 
+ 	virtual void HandlePortStatusChange (void) = 0;
+ 
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 	virtual u8 GetPortID (void) const = 0;
+ #endif
+ };
+--- a/include/circle/usb/usbhub.h
++++ b/include/circle/usb/usbhub.h
+@@ -95,7 +95,7 @@
+ }
+ PACKED;
+ 
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 
+ struct TUSBHubInfo
+ {
+--- a/include/circle/usb/usbstandardhub.h
++++ b/include/circle/usb/usbstandardhub.h
+@@ -43,7 +43,7 @@
+ 
+ 	boolean DisablePort (unsigned nPortIndex);	// nPortIndex is 0-based
+ 
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 	const TUSBHubInfo *GetHubInfo (void) const;
+ #endif
+ 
+@@ -68,7 +68,7 @@
+ 	TUSBPortStatus *m_pStatus[USB_HUB_MAX_PORTS];
+ 	boolean m_bPortConfigured[USB_HUB_MAX_PORTS];
+ 
+-#if RASPPI >= 4
++#if RASPPI >= 4 && !defined (CM4S_DWHCI)
+ 	TUSBHubInfo *m_pHubInfo;
+ #endif
+ 

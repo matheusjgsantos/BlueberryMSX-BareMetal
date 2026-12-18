@@ -2,7 +2,7 @@
 
 Date: 2026-12-18
 Branch: `feature/modular-emulation-architecture`
-Base commit: `427e340` (plus the CM4S audio-default change in `src/app/kernel.cpp`)
+Base commit: `4b21c49` (plus the CM4S DWC2 USB build in `tools/hwlab/cm4s-dwc2/`)
 
 ## Hardware
 
@@ -11,15 +11,16 @@ The lab carrier is a Waveshare CM3+ board fitted with a **Compute Module 4S
 
 ## Final image
 
-`msx-pi4.img` (652,264 bytes), SHA-256
-`2a2cc8c806b62c1ff6b8e6f05e2802ddff3777ed8deae24b6bae69254f1dd725`.
-`_end=0x001be8b8 <= 0x208000`; 0 `sdhost` symbols (Pi 4 EMMC2 path).
-It was clean-built for `RASPPI=4` in the isolated Circle tree
-`/data/Projects/MSX/circle-v9938-test-build` after syncing the current Circle
-FAT/USB platform changes and rebuilding Circle, the addons and `src/app`.
-`armstub7-rpi4.bin` and the generic external-display `config.txt`/`cmdline.txt`
-are included. `src/app` was then cleanly rebuilt back to `RASPPI=3` so the
-working tree does not retain Pi 4 objects.
+`msx-pi4.img` (634,272 bytes), SHA-256
+`4d50255e28483fdd2f1d0e08f03e61639fba9d5a8bc13f7d740ed7e1844aca13`.
+`_end=0x001ba278 <= 0x208000`; 0 `sdhost` symbols (Pi 4 EMMC2 path).
+It was clean-built for the CM4S DWC2 USB variant in the isolated Circle tree
+`/data/Projects/MSX/circle-v9938-test-build` using `CM4S_DWHCI=1` and the
+reproducible patch in `tools/hwlab/cm4s-dwc2/`. The tree also carries the
+current Circle FAT/USB platform changes. `armstub7-rpi4.bin` and the generic
+external-display `config.txt`/`cmdline.txt` are included. `src/app` was then
+clean-rebuilt back to `RASPPI=3` so the working tree does not retain Pi 4
+objects. A standard Pi 4B/CM4 image must be built without `CM4S_DWHCI`.
 
 The card was provisioned boot-partition-only. The original CM4 boot failure
 was diagnosed as a missing `msx-pi4.img` and `armstub7-rpi4.bin`; both were
@@ -32,11 +33,11 @@ restored.
   stalls during display initialization, with no UART control response. Start
   `hwlab record`/`ffmpeg` first, then power the board. A normal monitor with
   always-present EDID does not have this lab artifact.
-- **CM4S USB host is not supported by Circle 51's RASPPI=4 USB stack.** The
-  external xHCI controller does not exist on CM4S; Circle's internal-xHCI
-  experiment hangs in `read16(ARM_XHCI0_BASE + HCIVERSION)`, and a DWC2
-  backport is outside this gate. UART remote input is verified; physical USB
-  keyboard/joystick validation still needs a Pi 4B/CM4 (or CM4S USB work).
+- **CM4S uses DWC2 USB.** Circle 51's normal RASPPI=4 xHCI driver cannot
+  see the CM4S controller. The opt-in `tools/hwlab/cm4s-dwc2/` patch builds
+  the existing DWC2 host driver for RASPPI=4; it enumerates the carrier hub
+  and Microsoft wireless keyboard receiver and is verified with physical
+  key input. Standard Pi 4B/CM4 builds keep the normal xHCI path.
 - **CM4S audio defaults to HDMI.** AUTO does not produce HDMI audio on CM4S
   (the module has no 3.5 mm jack). `src/app/kernel.cpp` now arms the existing
   deferred `m_nAudioDestReq` path for CM4S, so the scheduler loop applies
@@ -94,7 +95,10 @@ render and 7.76 ms blit at 800x480.
 
 - UART `HOLD SPACE 500` on Space Manbow changed `VIDEO` from
   `different=862 hash=5378DDA2` to `different=8321 hash=5256C213`, proving
-  the emulated input path. Physical USB remains blocked on CM4S as above.
+  the emulated input path. Physical USB was then verified on the DWC2 build:
+  the receiver enumerated as `USB keyboard ready`, and the user pressed SPACE
+  on the attached keyboard and confirmed Space Manbow started. `PERF` after
+  the serial-off point measured 59.96 FPS with the keyboard attached.
 - SD reads are proven by the 16 ROMs above and by C-BIOS/ROM loading from
   `emmc1-2`.
 - `SHOT` (ALT+F10) produced new `F00004F9` and `F00006DF` PPM/VDS/CMD
@@ -112,7 +116,8 @@ render and 7.76 ms blit at 800x480.
 ## Files
 
 - `msx-pi4.img`, `armstub7-rpi4.bin`, `config.txt`, `cmdline.txt`,
-  `SHA256SUMS` - final image/configuration.
+  `SHA256SUMS` - final CM4S image/configuration.
+- `../../tools/hwlab/cm4s-dwc2/` - reproducible DWC2 patch and build steps.
 - `final-vdp-results.jsonl`, `final-game-results.jsonl` - final-image matrix.
 - `post-check-results.json`, `final-input-capture.json` and `*.wav` -
   input/capture/audio checks.

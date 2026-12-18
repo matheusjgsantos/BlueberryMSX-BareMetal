@@ -469,13 +469,15 @@ results separate in reports.
 ### 2026-12-18 (Pi 4 / CM4S clean build and hardware matrix)
 
 - The lab carrier now uses a **Compute Module 4S 1 GB**. A clean
-  `RASPPI=4` Circle/addon/app build was produced in the isolated
-  `/data/Projects/MSX/circle-v9938-test-build` tree (Circle FAT/USB changes
-  synchronized first; 0 `sdhost` symbols, `_end=0x001be8b8 <= 0x208000`).
-  Final image `test-images/2026-12-18-pi4-validation/msx-pi4.img`, 652,264
-  bytes, SHA-256
-  `2a2cc8c806b62c1ff6b8e6f05e2802ddff3777ed8deae24b6bae69254f1dd725`.
-  `src/app` was then clean-rebuilt back to `RASPPI=3`.
+  `RASPPI=4 CM4S_DWHCI=1` Circle/addon/app build was produced in the isolated
+  `/data/Projects/MSX/circle-v9938-test-build` tree using the reproducible
+  `tools/hwlab/cm4s-dwc2/circle-dwc2.patch` (0 `sdhost` symbols,
+  `_end=0x001ba278 <= 0x208000`). Final image
+  `test-images/2026-12-18-pi4-validation/msx-pi4.img`, 634,272 bytes,
+  SHA-256
+  `4d50255e28483fdd2f1d0e08f03e61639fba9d5a8bc13f7d740ed7e1844aca13`.
+  `src/app` was then clean-rebuilt back to `RASPPI=3`. A standard Pi 4B/CM4
+  image is built without `CM4S_DWHCI`.
 - The original CM4 boot failure was a card-payload error: `config.txt`
   selected `msx-pi4.img` and `armstub7-rpi4.bin`, but both were absent.
   Boot-partition-only deployment restored them. The final image and config
@@ -492,13 +494,19 @@ results separate in reports.
   wrote new PPM/VDS/CMD triplets with the root fallback (the configured
   `MSX/CAPTURE` directory was unavailable). Evidence and `BOOT.LOG` are in
   `test-images/2026-12-18-pi4-validation/`.
-- **CM4S caveats:** Circle 51's RASPPI=4 USB stack does not support this
-  module's DWC2 USB; external xHCI initialization fails and the internal
-  xHCI experiment hangs in `read16(ARM_XHCI0_BASE + HCIVERSION)`. Physical
-  USB keyboard/joystick validation therefore remains open for a Pi 4B/CM4
-  (or a future CM4S DWC2 port). UART remote input is verified. The HD31 must
-  be actively streaming before power-on or its missing EDID stalls display
-  initialization; normal displays are unaffected.
+- **CM4S USB is now enabled.** Circle 51's normal RASPPI=4 USB stack targets
+  xHCI; the CM4S has DWC2. `tools/hwlab/cm4s-dwc2/` supplies an opt-in patch
+  that compiles the existing DWC2 host driver with the DWHCI USB API while
+  keeping RASPPI=4 for the rest of the system. The patched build enumerates
+  the carrier hub and a Microsoft Nano Transceiver v2.0 receiver, logs
+  `USB keyboard ready`, and the user confirmed physical SPACE input starts
+  Space Manbow. `PERF` after the serial-off point measured 59.96 FPS with the
+  keyboard attached. Standard Pi 4B/CM4 builds retain xHCI.
+- **Lab caveats:** the HD31 must be actively streaming before power-on or its
+  missing EDID stalls display initialization; normal displays are unaffected.
+  The periodic ~127 ms stalls seen in serial logs are the existing 120-frame
+  heartbeat diagnostics while serial is enabled, not USB; post-serial FPS is
+  ~60.
 - CM4S audio defaults to HDMI through the existing deferred
   `m_nAudioDestReq` path (the module has no 3.5 mm jack and AUTO does not
   drive HDMI there). With the forced lab HDMI timing, gameplay audio is

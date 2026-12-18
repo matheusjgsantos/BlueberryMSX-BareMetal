@@ -12,6 +12,11 @@ TARGET	= msx
 RASPPI	= 3
 AARCH	= 32
 
+# CM4S build variant: BCM2711 CPU with the DWC2 USB host controller.
+ifeq ($(strip $(CM4S_DWHCI)),1)
+CFLAGS	+= -DCM4S_DWHCI
+endif
+
 # Circle's 32-bit sysinit halts silently before main() if _end exceeds
 # MEM_KERNEL_START + KERNEL_MAX_SIZE (0x8000 + 2 MiB). The raw .img excludes
 # BSS, so its file size alone cannot detect an oversized kernel.
