@@ -233,11 +233,13 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       with 10-bit name-table windows and R#3/R#4 8 KiB table masks; R#25 bit
       0 clears name-table bit 15. R#18's high nibble is the vertical
       set-adjust (`(R#18 >> 4) ^ 7`, matching openMSX) and moves both the
-      active-area origin and the R#19 line interrupt; its low nibble only
-      shifts the border/active area horizontally within the full frame,
-      which the active-area-only renderer does not model. TEXT1/TEXT2
-      retain their 8-dot borders. Host-tested; hardware verification
-      pending.
+      active-area origin and the R#19 line interrupt. The low nibble is the
+      horizontal set-adjust (`((R#18 & 15) ^ 7) - 7`, matching openMSX and
+      blueMSX): the composited raster (tiles/bitmap, sprites and borders)
+      shifts by that many dots, with backdrop filling the exposed edge.
+      `test_r18_horizontal_set_adjust` covers left/right shifts and edge
+      fill in SCREEN 4; TEXT1/TEXT2 retain their 8-dot borders.
+      Host-tested; hardware verification pending.
 - [x] R#9 interlace and even/odd page selection, field status and output.
       S#2 bit 1 (EO) toggles on every `v9938_frame_start()` (openMSX
       `VDP::frameStart` / blueMSX `vdpStatus[2] ^= 0x02`); R#9 bit 2

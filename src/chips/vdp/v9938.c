@@ -154,6 +154,15 @@ static unsigned display_line_zero(const V9938 *v)
            (((v->reg[18] >> 4) ^ 0x07) & 0x0Fu);
 }
 
+/* Horizontal set-adjust from R#18's low nibble. openMSX stores
+ * (R#18 & 0x0F) ^ 0x07 and uses (value - 7) VDP dots; blueMSX computes
+ * -sign_extend(R#18 low nibble). The value is the content displacement in
+ * output dots: positive moves the active picture right, negative left. */
+static int horizontal_adjust(const V9938_LineState *ls)
+{
+    return (int)((ls->r18 & 0x0Fu) ^ 0x07u) - 7;
+}
+
 unsigned v9938_frame_lines(const V9938 *v)
 {
     return v && v->palTiming ? V9938_PAL_LINES : V9938_FRAME_LINES;
@@ -272,10 +281,9 @@ void v9938_frame_start(V9938 *v)
                       ((v->reg[9] & 0x80) ? 212u : 192u)) %
                       frameLines);
     v->lineStateValid = 1;
-    /* Keep the command clock phase across the frame wrap.  A CPU transfer
-     * write can land just before the frame boundary; resetting this here
-     * drops the remaining ticks and the next write overwrites that byte
-     * (visible as a one-byte-per-frame slant in C-BIOS's HMMC logo). */
+    /* The machine advances the command clock to the actual CPU time at the
+     * frame boundary (including overshoot), then starts a new frame here. */
+    v->commandLastElapsed = 0;
 
     /* TEXT2 blink runs on the frame clock: R#13's high nibble is the ON period
      * in ten-frame units and the low nibble the OFF period. */
@@ -2335,6 +2343,33 @@ unsigned v9938_render(V9938 *vdp, uint32_t *out, int pitch)
                 : color(ls->palette, ls->r7 & 0x0F);
             for (unsigned x = lineWidth; x < width; x++)
                 out[y * pitch_px + x] = bg;
+        }
+
+        /* R#18 horizontal set-adjust moves the whole active raster,
+         * including the sprite plane and borders. The output keeps the
+         * active-area dimensions, so backdrop/border pixels appear at the
+         * edge the picture moves away from. */
+        int shift = horizontal_adjust(ls);
+        if (shift) {
+            uint32_t *line = out + y * pitch_px;
+            unsigned amount = shift < 0 ? (unsigned)-shift
+                                        : (unsigned)shift;
+            if (amount > width) amount = width;
+            if (shift > 0) {
+                memmove(line + amount, line,
+                        (width - amount) * sizeof *line);
+                for (unsigned x = 0; x < amount; x++)
+                    line[x] = m
+                        ? backdrop_color(ls->palette, m, ls->r7, x)
+                        : color(ls->palette, ls->r7 & 0x0F);
+            } else {
+                memmove(line, line + amount,
+                        (width - amount) * sizeof *line);
+                for (unsigned x = width - amount; x < width; x++)
+                    line[x] = m
+                        ? backdrop_color(ls->palette, m, ls->r7, x)
+                        : color(ls->palette, ls->r7 & 0x0F);
+            }
         }
     }
     /* The raster history belongs to the frame just rendered. Subsequent

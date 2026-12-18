@@ -43,7 +43,7 @@ typedef struct {
     uint8_t r10; /* R#10 colour table high bits */
     uint8_t r11; /* R#11 sprite attribute table high bits */
     uint8_t r12; /* R#12 TEXT2 blink colours */
-    uint8_t r18; /* R#18 vertical set-adjust */
+    uint8_t r18; /* R#18 vertical/horizontal set-adjust */
     uint8_t r19; /* R#19 line interrupt */
     uint8_t r23; /* R#23 vertical scroll */
     uint8_t r25; /* R#25 horizontal scroll high + page select */

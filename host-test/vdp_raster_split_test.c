@@ -871,6 +871,61 @@ static void test_graphic3_vertical_scroll(void)
     v9938_destroy(v);
 }
 
+/* R#18's low nibble is the horizontal set-adjust. Values 1..7 move the
+ * active raster left by that many dots, 8..15 move it right by 8..1 dots,
+ * and 0 is neutral (openMSX (R#18 & 15) ^ 7, minus 7). Space Manbow uses
+ * this in SCREEN 4 for smooth scrolling between 8-dot tile steps. */
+static void test_r18_horizontal_set_adjust(void)
+{
+    V9938 *v = v9938_create();
+    assert(v);
+    set_graphic1_regs(v);
+    write_register(v, 0, 0x04);  /* GRAPHIC3 / SCREEN 4 */
+    memset(v->vram, 0, sizeof v->vram);
+
+    for (unsigned col = 0; col < 32; col++)
+        v->vram[0x1000 + col] = (col & 1) ? 1 : 0;
+    for (unsigned i = 0; i < 8; i++) {
+        v->vram[0x0000 + i] = 0x00;  /* char 0: background */
+        v->vram[0x0008 + i] = 0xFF;  /* char 1: foreground */
+    }
+    for (unsigned i = 0; i < 32; i++) v->vram[0x2000 + i] = 0xF1;
+    write_palette(v, 0, 0, 0, 0);    /* backdrop */
+    write_palette(v, 1, 0, 0, 7);    /* blue */
+    write_palette(v, 15, 7, 7, 7);   /* white */
+    write_register(v, 7, 0x00);
+
+    write_register(v, 18, 0x00);     /* neutral */
+    v9938_frame_start(v);
+    render(v, s_a);
+    assert(s_a[0] == 0x0000FFu);
+    assert(s_a[8] == 0xFFFFFFu);
+
+    write_register(v, 18, 0x01);     /* one dot left */
+    v9938_frame_start(v);
+    render(v, s_b);
+    for (unsigned x = 0; x < COLS - 1; x++)
+        assert(s_b[x] == s_a[x + 1]);
+    assert(s_b[COLS - 1] == 0x000000u);
+
+    write_register(v, 18, 0x0F);     /* one dot right */
+    v9938_frame_start(v);
+    render(v, s_b);
+    for (unsigned x = 1; x < COLS; x++)
+        assert(s_b[x] == s_a[x - 1]);
+    assert(s_b[0] == 0x000000u);
+
+    write_register(v, 18, 0x08);     /* eight dots right */
+    v9938_frame_start(v);
+    render(v, s_b);
+    for (unsigned x = 8; x < COLS; x++)
+        assert(s_b[x] == s_a[x - 8]);
+    for (unsigned x = 0; x < 8; x++)
+        assert(s_b[x] == 0x000000u);
+
+    v9938_destroy(v);
+}
+
 static unsigned frame_time_for_line_with_base(unsigned line, unsigned base)
 {
     unsigned offset = (line + V9938_FRAME_LINES - base) % V9938_FRAME_LINES;
@@ -1110,6 +1165,7 @@ int main(void)
     test_multicolor_vertical_scroll();
     test_graphic3_vertical_scroll();
     test_r18_vertical_set_adjust();
+    test_r18_horizontal_set_adjust();
     test_interlace_field_toggle();
     test_even_odd_page_selection();
     test_pal_frame_timing_and_vr();

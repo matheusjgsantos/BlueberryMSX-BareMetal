@@ -146,6 +146,9 @@ static void test_hmmc_cbios_stream(void)
             v9938_write(v, 0x9B, src[sent++]);
             elapsed += 23 * 6; /* OTIR repeat interval used by C-BIOS */
             if (elapsed >= 357954) {
+                /* Mirror the machine: advance to the actual CPU time at the
+                 * frame boundary, then begin a fresh frame timeline. */
+                v9938_set_frame_time(v, elapsed, 357954);
                 elapsed -= 357954;
                 v9938_frame_start(v);
             }

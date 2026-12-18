@@ -999,10 +999,16 @@ int msx_step_frame(MSX_Machine *machine, int frame_ticks) {
         n++;
     }
     s_instrDone = s_instrTotal;
-
-    if (machine->machineType == MSX_MACHINE_MSX2)
+    if (machine->machineType == MSX_MACHINE_MSX2) {
+        /* The last instruction may have run past the nominal frame length.
+         * Advance the VDP command clock to the actual CPU time so a CPU
+         * transfer byte written just before the boundary is consumed before
+         * the next frame starts; otherwise the next write overwrites it. */
+        unsigned actual_elapsed = (unsigned)(msx_cpu_get_time(cpu) - start);
+        v9938_set_frame_time((V9938*)machine->vdp, actual_elapsed,
+                             s_instrTotal);
         v9938_gen_sync_irq((V9938*)machine->vdp);
-    else
+    } else
         tms9918_gen_sync_irq((TMS9918*)machine->vdp);
     msx_frame_render(machine);
     int irqPending = machine->machineType == MSX_MACHINE_MSX2
