@@ -151,9 +151,11 @@ tools/hwlab/hwlab shot
 `control` defaults to the CP2102 UART (the Arduino's `/dev/ttyACM0` is
 reserved for `hwlab relay`). It skips interleaved log lines and returns the
 first `+` or `-ERR` protocol response. Read-only commands (`PING`, `STATUS`,
-`VDP`, `VIDEO`, `PEEK`, `HELP`) retry a lost reply up to three times;
+`VDP`, `PERF`, `VIDEO`, `PEEK`, `HELP`) retry a lost reply up to three times;
 state-changing commands are sent once only. `VDP` and `VIDEO` expose
-non-destructive VDP/framebuffer diagnostics. `UI F10`/`SHOT` queue the normal
+non-destructive VDP/framebuffer diagnostics. `PERF` returns render/blit
+average and maximum microseconds since the previous call and resets its
+accumulators; use two calls around a timed interval to profile a workload. `UI F10`/`SHOT` queue the normal
 capture action; capture files go to the data partition's configured
 `capture.dir`. Use the block-pattern test ROMs for HD31 captures; one-pixel
 stripes alias into a solid dark image.

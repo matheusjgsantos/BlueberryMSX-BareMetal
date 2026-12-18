@@ -414,27 +414,6 @@ static unsigned display_scroll_x_at(const V9938 *v, const V9938_LineState *ls,
     return (unsigned)scroll & (width - 1);
 }
 
-static uint8_t display_pixel_get(const V9938 *v, const V9938_LineState *ls,
-                                 unsigned m, unsigned x, unsigned y)
-{
-    unsigned shift = pixel_shift(m, x);
-    unsigned base = ((unsigned)ls->r2 << 10) & 0x1FFFF;
-    unsigned line = display_line_at(v, ls, y);
-    /* In bitmap modes the scanline address replaces R#2's low 15 bits.
-     * R#2 bit 5 selects the 32 KiB bitmap page; R#25 bit 0 can select the
-     * lower page on 128 KiB V9938s. Do not treat R#2 as a simple byte offset:
-     * that exposes unrelated font/item tables when a game writes values such
-     * as R#2=$1F. */
-    base &= ~0x7FFFu;
-    if (ls->r25 & 1) base &= ~0x8000u;
-    /* R#9 bit 2 enables even/odd page alternation (blueMSX vdpIsOddPage,
-     * openMSX getEvenOddMask): the even field forces page 0 and the odd
-     * field uses the page selected by R#2 bit 5. R#25 bit 0 still wins. */
-    if ((ls->r9 & 0x04) && !(v->status[2] & 0x02)) base &= ~0x8000u;
-    unsigned address = (base | pixel_addr(m, x, line)) & 0x1FFFF;
-    return (uint8_t)((v->vram[address] >> shift) & mode_mask(m));
-}
-
 static uint8_t logical_op(uint8_t d, uint8_t s, uint8_t keep, unsigned op)
 {
     switch (op & 15) {
@@ -1944,26 +1923,100 @@ static void evaluate_sprite_status_line(V9938 *v, const V9938_LineState *ls,
     v->status[0] = (v->status[0] & 0x80) | (legacy.status & 0x7F);
 }
 
+static inline uint32_t bitmap_dot_color(const uint32_t pal[16],
+                                        const V9938_LineState *ls,
+                                        unsigned m, unsigned x, uint8_t c)
+{
+    if (m == 0x1C)
+        return color_screen8(c);
+    if (!c && !(ls->r8 & 0x20)) {
+        if (m == 0x10)
+            return pal[(x & 1) ? (ls->r7 & 3) : (ls->r7 >> 2)];
+        return pal[ls->r7 & 15];
+    }
+    return pal[c];
+}
+
 static void render_bitmap_line(V9938 *v, const V9938_LineState *ls,
                                unsigned m, unsigned y, uint32_t *out,
                                int pitch, unsigned width)
 {
+    /* Palette RGB expansion is invariant for the whole line; doing it per
+     * dot cost two multiplies per channel in 512-dot modes. */
+    uint32_t pal[16];
+    if (m != 0x1C)
+        for (unsigned i = 0; i < 16; i++)
+            pal[i] = color(ls->palette, (uint8_t)i);
+
     if (!(ls->r1 & 0x40)) {
-        for (unsigned x = 0; x < width; x++)
-            out[y * pitch + x] = backdrop_color(ls->palette, m, ls->r7, x);
+        for (unsigned x = 0; x < width; x++) {
+            if (m == 0x1C)
+                out[y * pitch + x] = color_screen8(ls->r7);
+            else if (m == 0x10)
+                out[y * pitch + x] = pal[(x & 1) ? (ls->r7 & 3)
+                                                : (ls->r7 >> 2)];
+            else
+                out[y * pitch + x] = pal[ls->r7 & 15];
+        }
         return;
     }
+
+    unsigned line = display_line_at(v, ls, y);
+    unsigned base = ((unsigned)ls->r2 << 10) & 0x1FFFF;
+    base &= ~0x7FFFu;
+    if (ls->r25 & 1) base &= ~0x8000u;
+    if ((ls->r9 & 0x04) && !(v->status[2] & 0x02)) base &= ~0x8000u;
+    unsigned mask = mode_mask(m);
     unsigned scroll = display_scroll_x_at(v, ls, m);
+    unsigned width_mask = width - 1;
+    uint32_t *dst = out + y * pitch;
+
+    /* Byte-at-a-time fast paths for the packed 2 bpp modes. They avoid the
+     * per-dot address/shift helpers in the common case; an odd R#26/R#27
+     * scroll falls back to the fully general path below. */
+    if (m == 0x10 && !(scroll & 3)) {
+        for (unsigned x = 0; x < width; x += 4) {
+            unsigned sx = x + scroll;
+            unsigned address = (base | (line << 7) | (sx >> 2)) & 0x1FFFF;
+            uint8_t b = v->vram[address];
+            dst[x] = bitmap_dot_color(pal, ls, m, x, (b >> 6) & 3);
+            dst[x + 1] = bitmap_dot_color(pal, ls, m, x + 1, (b >> 4) & 3);
+            dst[x + 2] = bitmap_dot_color(pal, ls, m, x + 2, (b >> 2) & 3);
+            dst[x + 3] = bitmap_dot_color(pal, ls, m, x + 3, b & 3);
+        }
+        return;
+    }
+    if (m == 0x14 && !(scroll & 1)) {
+        /* SCREEN 7 is 4bpp: two pixels per byte, with x&2 selecting the
+         * upper 64 KiB half of the byte pair. */
+        for (unsigned x = 0; x < width; x += 2) {
+            unsigned sx = x + scroll;
+            unsigned address = (base | (line << 7) | ((sx & 511) >> 2) |
+                                ((sx & 2) << 15)) & 0x1FFFF;
+            uint8_t b = v->vram[address];
+            dst[x] = bitmap_dot_color(pal, ls, m, x, (b >> 4) & 15);
+            dst[x + 1] = bitmap_dot_color(pal, ls, m, x + 1, b & 15);
+        }
+        return;
+    }
+    if (m == 0x0C && !(scroll & 1)) {
+        for (unsigned x = 0; x < width; x += 2) {
+            unsigned sx = x + scroll;
+            unsigned address = (base | (line << 7) | ((sx & 255) >> 1)) & 0x1FFFF;
+            uint8_t b = v->vram[address];
+            dst[x] = bitmap_dot_color(pal, ls, m, x, (b >> 4) & 15);
+            dst[x + 1] = bitmap_dot_color(pal, ls, m, x + 1, b & 15);
+        }
+        return;
+    }
+
     for (unsigned x = 0; x < width; x++) {
         /* Native dot grid: SCREEN 6/7 scan out all 512 dots, the
          * 256-dot modes keep one dot per output pixel. */
-        unsigned sx = (x + scroll) & (width - 1);
-        uint8_t c = display_pixel_get(v, ls, m, sx, y);
-        if (m == 0x1C) {
-            out[y * pitch + x] = color_screen8(c);
-            continue;
-        }
-        out[y * pitch + x] = display_color(ls->palette, c, ls->r7, ls->r8, m, x);
+        unsigned sx = (x + scroll) & width_mask;
+        unsigned address = (base | pixel_addr(m, sx, line)) & 0x1FFFF;
+        uint8_t c = (uint8_t)((v->vram[address] >> pixel_shift(m, sx)) & mask);
+        dst[x] = bitmap_dot_color(pal, ls, m, x, c);
     }
 }
 

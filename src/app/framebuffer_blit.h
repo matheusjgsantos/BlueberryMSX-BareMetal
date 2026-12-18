@@ -6,6 +6,13 @@
 
 /* The renderer reserves a 512-dot row even in 256-dot modes. Keep the source
  * stride separate from its visible width when scaling or packing a capture. */
+static inline uint16_t msx_rgb565(uint32_t rgb)
+{
+    return (uint16_t)(((rgb >> 8) & 0xF800) |
+                      ((rgb >> 5) & 0x07E0) |
+                      ((rgb >> 3) & 0x001F));
+}
+
 static inline int msx_blit_frame_strided(void *dst, int width, int height, int pitch,
                                          int depth, const uint32_t *src,
                                          int src_stride, int src_width, int src_height)
@@ -15,17 +22,34 @@ static inline int msx_blit_frame_strided(void *dst, int width, int height, int p
         (depth != 16 && depth != 32) || pitch <= 0 ||
         pitch % (depth / 8) || width > pitch / (depth / 8)) return 0;
 
+    /* One source-x lookup per output column, not per output pixel.
+     * For RGB565, pack two pixels into one 32-bit framebuffer store: the
+     * framebuffer is normally uncached, so 16-bit stores are expensive. */
+    uint16_t xmap[width];
+    for (int x = 0; x < width; x++)
+        xmap[x] = (uint16_t)((unsigned)x * (unsigned)src_width / (unsigned)width);
+
     for (int y = 0; y < height; y++) {
         const uint32_t *row = src + (y * src_height / height) * src_stride;
         uint8_t *out = (uint8_t *)dst + y * pitch;
-        for (int x = 0; x < width; x++) {
-            uint32_t rgb = row[x * src_width / width];
-            if (depth == 16)
-                ((uint16_t *)out)[x] = (uint16_t)(((rgb >> 8) & 0xF800) |
-                                                ((rgb >> 5) & 0x07E0) |
-                                                ((rgb >> 3) & 0x001F));
-            else
-                ((uint32_t *)out)[x] = rgb;
+        if (depth == 32) {
+            uint32_t *out32 = (uint32_t *)out;
+            for (int x = 0; x < width; x++)
+                out32[x] = row[xmap[x]];
+        } else if (((uintptr_t)out & 3u) == 0) {
+            uint32_t *out32 = (uint32_t *)out;
+            int x = 0;
+            for (; x + 1 < width; x += 2) {
+                uint32_t p0 = msx_rgb565(row[xmap[x]]);
+                uint32_t p1 = msx_rgb565(row[xmap[x + 1]]);
+                out32[x >> 1] = p0 | (p1 << 16);
+            }
+            if (x < width)
+                ((uint16_t *)out)[x] = msx_rgb565(row[xmap[x]]);
+        } else {
+            uint16_t *out16 = (uint16_t *)out;
+            for (int x = 0; x < width; x++)
+                out16[x] = msx_rgb565(row[xmap[x]]);
         }
     }
     return 1;

@@ -271,7 +271,7 @@ def cmd_control(args):
     try:
         parts = command.split()
         read_only = bool(parts) and parts[0].upper() in {
-            "PING", "STATUS", "VDP", "VIDEO", "PEEK", "HELP"
+            "PING", "STATUS", "VDP", "PERF", "VIDEO", "PEEK", "HELP"
         }
         attempts = 3 if read_only else 1
         line = ""

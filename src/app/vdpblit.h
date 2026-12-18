@@ -36,6 +36,10 @@ void VDPBlit_Redraw (void);
 // Summarize the last rendered source frame without reading VDP status ports.
 void VDPBlit_GetDiagnostics (char *pBuffer, unsigned nSize);
 
+// Return render/blit timing since the previous PERF read and reset the
+// accumulators. Microseconds, measured with the 1 MHz system timer.
+void VDPBlit_GetPerf (char *pBuffer, unsigned nSize);
+
 // Frame-dump hook: pFunc(pRGB, width, height, nFrame, pUser) is called once per
 // captured frame, before the blit. pRGB is width*height packed 8bpp RGB (not
 // ARGB); the width is 256 or 512 (SCREEN 6/7) and the height is the active

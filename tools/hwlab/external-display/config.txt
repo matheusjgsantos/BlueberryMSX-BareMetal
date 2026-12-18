@@ -1,8 +1,8 @@
 # External XGA monitor configuration (widely compatible).
 # Uses VESA DMT 1024x768 at 60 Hz (XGA), a standard 4:3 mode supported by
-# many older monitors. The app also uses a 1024x768 framebuffer, so the
-# native VDP image is scaled once by the emulator and shown without GPU
-# resampling or overscan cropping.
+# many older monitors. The app uses a 640x480 framebuffer and the Pi's
+# hardware scaler produces the 4:3 XGA output; a native 1024x768 software
+# blit misses the 60 Hz budget on Pi 3.
 # Use this instead of tools/hwlab/uart-dev for normal external displays.
 
 [pi02]

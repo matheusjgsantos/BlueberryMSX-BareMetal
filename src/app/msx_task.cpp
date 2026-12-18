@@ -501,7 +501,13 @@ void CMsxTask::Run (void)
 			}
 		}
 
-		if ((m_pKernel->GetFrames () % HEARTBEAT_FRAMES) == 0)
+		// The heartbeat log is only useful while its output is enabled.
+		// After the serial kill switch it still scanned all VRAM and the
+		// framebuffer every 120 frames (about 90 ms at 640x480), which
+		// periodically broke the 60 Hz budget. The SB beacon below is the
+		// intended post-serial telemetry path.
+		if ((m_pKernel->GetFrames () % HEARTBEAT_FRAMES) == 0 &&
+		    m_pKernel->IsSerialEnabled ())
 		{
 			R800 *z80 = (R800 *) machine->z80;
 			char sBuf[128];

@@ -11,6 +11,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include <circle/timer.h>
+
 extern "C"
 {
 #include <msx.h>
@@ -35,6 +37,13 @@ static VDPBlitDumpFunc s_pDumpFunc = 0;
 static void *s_pDumpUser = 0;
 static unsigned long s_nFrame = 0;
 static int s_nLastBlitOk = 0;
+
+// Performance telemetry (microseconds), accumulated between PERF reads.
+static unsigned s_nRenderUsTotal = 0;
+static unsigned s_nRenderUsMax = 0;
+static unsigned s_nBlitUsTotal = 0;
+static unsigned s_nBlitUsMax = 0;
+static unsigned s_nPerfFrames = 0;
 
 static void RenderMachine (MSX_Machine *pMsx)
 {
@@ -171,6 +180,19 @@ void VDPBlit_GetDiagnostics (char *pBuffer, unsigned nSize)
 		s_nLastBlitOk, nFbDifferent, nFbHash);
 }
 
+void VDPBlit_GetPerf (char *pBuffer, unsigned nSize)
+{
+	unsigned nFrames = s_nPerfFrames ? s_nPerfFrames : 1;
+	snprintf (pBuffer, nSize,
+	         "+PERF: frames=%u render_avg_us=%u render_max_us=%u "
+	         "blit_avg_us=%u blit_max_us=%u fb=%dx%d",
+	         s_nPerfFrames, s_nRenderUsTotal / nFrames, s_nRenderUsMax,
+	         s_nBlitUsTotal / nFrames, s_nBlitUsMax, s_nWidth, s_nHeight);
+	s_nRenderUsTotal = s_nRenderUsMax = 0;
+	s_nBlitUsTotal = s_nBlitUsMax = 0;
+	s_nPerfFrames = 0;
+}
+
 // Strong override of the weak hook in msx.c: called once per VDP frame.
 extern "C" void msx_frame_render (void *pMachine)
 {
@@ -180,7 +202,12 @@ extern "C" void msx_frame_render (void *pMachine)
 	}
 
 	MSX_Machine *pMsx = (MSX_Machine *) pMachine;
+	unsigned nRenderStart = CTimer::GetClockTicks ();
 	RenderMachine (pMsx);
+	unsigned nRenderEnd = CTimer::GetClockTicks ();
+	unsigned nRenderUs = nRenderEnd - nRenderStart;
+	s_nRenderUsTotal += nRenderUs;
+	if (nRenderUs > s_nRenderUsMax) s_nRenderUsMax = nRenderUs;
 
 	s_nFrame++;
 
@@ -208,7 +235,12 @@ extern "C" void msx_frame_render (void *pMachine)
 		}
 	}
 
+	unsigned nBlitStart = CTimer::GetClockTicks ();
 	s_nLastBlitOk = msx_blit_frame_letterboxed (s_pFrameBuffer, s_nWidth, s_nHeight,
 		       s_nPitchBytes, s_nDepth, s_TempFrame, MSX_MAX_WIDTH,
 		       (int) s_nSourceWidth, (int) s_nSourceHeight);
+	unsigned nBlitUs = CTimer::GetClockTicks () - nBlitStart;
+	s_nBlitUsTotal += nBlitUs;
+	if (nBlitUs > s_nBlitUsMax) s_nBlitUsMax = nBlitUs;
+	s_nPerfFrames++;
 }

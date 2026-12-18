@@ -1849,6 +1849,12 @@ void CKernel::HandleControlLine (const char *pLine)
 		RequestReset ();
 		CtrlReply ("+OK loading ROM");
 	}
+	else if (ctrl_streqi (pCmd, "PERF"))
+	{
+		char sBuf[160];
+		VDPBlit_GetPerf (sBuf, sizeof sBuf);
+		CtrlReply (sBuf);
+	}
 	else if (ctrl_streqi (pCmd, "VDP"))
 	{
 		if (m_pMachine == 0 || m_pMachine->vdp == 0 ||
@@ -1966,7 +1972,7 @@ void CKernel::HandleControlLine (const char *pLine)
 	}
 	else if (ctrl_streqi (pCmd, "HELP"))
 	{
-		CtrlReply ("+PING STATUS VDP VIDEO PEEK KEY HOLD RELEASE TYPE ROM UI SHOT MENU RESET PAUSE RESUME REBOOT HELP");
+		CtrlReply ("+PING STATUS VDP PERF VIDEO PEEK KEY HOLD RELEASE TYPE ROM UI SHOT MENU RESET PAUSE RESUME REBOOT HELP");
 	}
 	else
 	{

@@ -239,7 +239,7 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       shifts by that many dots, with backdrop filling the exposed edge.
       `test_r18_horizontal_set_adjust` covers left/right shifts and edge
       fill in SCREEN 4; TEXT1/TEXT2 retain their 8-dot borders.
-      Host-tested; hardware verification pending.
+      Hardware-confirmed with Space Manbow's scrolling on Pi 3.
 - [x] R#9 interlace and even/odd page selection, field status and output.
       S#2 bit 1 (EO) toggles on every `v9938_frame_start()` (openMSX
       `VDP::frameStart` / blueMSX `vdpStatus[2] ^= 0x02`); R#9 bit 2
@@ -390,7 +390,16 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       XGR1Trial, and Konami-SCC for Brunilda. All four reached and stayed in
       game code with non-black output on Pi 3 hardware; full play testing
       remains with the user.
-- [ ] Pi 3 performance budget with native-height output and deterministic pacing.
+- [x] Pi 3 performance budget with native-height output and deterministic
+      pacing. Measured 2026-12-18 with the external XGA profile (1024x768
+      HDMI output, 640x480 internal framebuffer) using the app's `PERF` UART
+      command and the PACE/SB telemetry. C-BIOS, Zanac Ex, Space Manbow,
+      Aleste, Xevious, XeGrader, Brunilda, `VDP_512.ROM` and
+      `VDP_INTERLACE.ROM` all held ~60 FPS; render was 1.1-2.7 ms and the
+      optimized 640x480 blit ~5 ms per frame. A native 1024x768 software
+      framebuffer misses the budget, so the Pi's hardware scaler produces
+      the XGA output. Evidence and host checks:
+      `test-images/2026-12-18-pi3-performance/`.
 
 YJK/YAE, V9958-specific horizontal scrolling/masking and later CPU/platform
 extensions are **not V9938/MSX2 requirements**. Track them in MSX2+ and later
@@ -436,6 +445,18 @@ both Pi 3 and Pi 4 before release. Keep host, emulator-reference and hardware
 results separate in reports.
 
 ## Verification record
+
+### 2026-12-18 (Pi 3 performance and XGA profile)
+
+- The Pi 3 performance gate is closed. External display output is XGA
+  1024x768 (`hdmi_group=2`, `hdmi_mode=16`) with a 640x480 internal
+  framebuffer, because a native 1024x768 software blit is too slow. The
+  optimized scaler, packed raster paths and serial-off heartbeat gate bring
+  all measured workloads to ~60 FPS; see
+  `test-images/2026-12-18-pi3-performance/README.md`.
+- `PERF` is a read-only UART control command returning render/blit timing
+  since the previous call; `tools/hwlab/hwlab_agent.py` treats it as
+  read-only for retries.
 
 ### 2026-12-15 (lattepanda setup and first MSX2 provisioning; hardware verification incomplete)
 
