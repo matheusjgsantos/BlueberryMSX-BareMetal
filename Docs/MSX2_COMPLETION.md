@@ -377,10 +377,19 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       tree, so BASIC boot remains open.
 - [x] Physical slot, mapper, keyboard, joystick and PSG regressions remain
       intact. Host regressions pass: `mapper_policy_test` (ASCII8/16,
-      Konami, Konami-SCC, guess), `megarom_bus_test` (bus-backed slot and
-      cartridge mapper writes), `hid_keydiff_test` (USB keyboard repacking),
-      and `psg_test` (including the joystick read sequence). Host-tested;
-      physical-hardware verification pending.
+      Konami, Konami-SCC, non-power-of-two bank counts and guess),
+      `megarom_bus_test` (bus-backed slot and cartridge mapper writes),
+      `hid_keydiff_test` (USB keyboard repacking), and `psg_test`
+      (including the joystick read sequence). Host-tested; physical-hardware
+      verification pending.
+- MegaROM mapper fixes (2026-12-18): ASCII16 now has its own 16 KiB bank
+      decode (`0x6000`/`0x7000`) instead of being approximated by ASCII8;
+      bank reads wrap modulo the actual bank count, so 56 KiB (7 banks) and
+      1,248 KiB (156 banks) images no longer corrupt bank numbers; auto
+      detection now selects ASCII16 for XEVIOUS and Zanac Ex, ASCII8 for
+      XGR1Trial, and Konami-SCC for Brunilda. All four reached and stayed in
+      game code with non-black output on Pi 3 hardware; full play testing
+      remains with the user.
 - [ ] Pi 3 performance budget with native-height output and deterministic pacing.
 
 YJK/YAE, V9958-specific horizontal scrolling/masking and later CPU/platform

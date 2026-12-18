@@ -883,7 +883,9 @@ void msx_set_mapper(MSX_Machine *machine, int slot, int sslot, MSX_MapperType ty
     if (ss->romSize > 0) {
         unsigned nbanks = ss->romSize / 0x2000;
         if (nbanks < 1) nbanks = 1;
-        ss->romMask = nbanks - 1;
+        unsigned mask = 1;
+        while (mask < nbanks) mask <<= 1;
+        ss->romMask = mask - 1;
         ss->bank[0] &= ss->romMask;
         ss->bank[1] &= ss->romMask;
         ss->bank[2] &= ss->romMask;
@@ -913,7 +915,9 @@ void msx_load_rom_image(MSX_Machine *machine, int slot, int sslot, uint8_t *pIma
     if (ss->romSize > 0) {
         unsigned nbanks = ss->romSize / 0x2000;
         if (nbanks < 1) nbanks = 1;
-        ss->romMask = nbanks - 1;
+        unsigned mask = 1;
+        while (mask < nbanks) mask <<= 1;
+        ss->romMask = mask - 1;
     } else {
         ss->romMask = 0;
     }

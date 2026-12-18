@@ -18,8 +18,8 @@ extern "C" {
  */
 
 /* True for the mapper types that expose four switchable 8 KB windows:
- * ASCII8, ASCII16 (approximated with the ASCII8 decode), Konami and
- * Konami-SCC. False for NONE/NOMAPPER/AUTO. */
+ * ASCII8, ASCII16, Konami and Konami-SCC. False for
+ * NONE/NOMAPPER/AUTO. */
 int msx_mapper_is_mapped(MSX_MapperType type);
 
 /* Read one byte from a mapped ROM subslot. Call only when

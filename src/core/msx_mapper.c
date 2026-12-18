@@ -27,13 +27,32 @@ int msx_mapper_is_mapped(MSX_MapperType type)
     }
 }
 
+/* Number of 8 KB ROM banks in the image. Non-power-of-two sizes occur in
+ * real dumps (56 KiB, 1,248 KiB), so bank selection must wrap modulo the
+ * actual bank count rather than a power-of-two bit mask. */
+static unsigned mapper_bank_count(const MSX_SubSlot *ss)
+{
+    return ss->romSize >> 13;
+}
+
+static unsigned mapper_bank_index(const MSX_SubSlot *ss, unsigned bank)
+{
+    unsigned count = mapper_bank_count(ss);
+    if (!count) return 0;
+    return bank % count;
+}
+
+static void mapper_set_bank(MSX_SubSlot *ss, unsigned window, unsigned bank)
+{
+    ss->bank[window] = (uint8_t)mapper_bank_index(ss, bank);
+}
+
 UInt8 msx_mapper_read(const MSX_SubSlot *ss, UInt16 addr)
 {
     int window = (addr - 0x4000) >> 13;
     if (window < 0 || window > 3) return 0xFF;
 
-    unsigned bank = ss->bank[window];
-    unsigned page = bank & ss->romMask;
+    unsigned page = mapper_bank_index(ss, ss->bank[window]);
     unsigned offset = (page << 13) | (addr & 0x1FFF);
     if (offset < ss->romSize) {
         if (ss->pRomImage) return ss->pRomImage[offset];
@@ -52,9 +71,8 @@ void msx_mapper_write(MSX_SubSlot *ss, UInt16 addr, UInt8 val)
          * unlike the plain Konami mapper. */
         if (addr >= 0x5000 && addr < 0xC000 && (addr & 0x1800) == 0x1000) {
             int window = (addr >> 13) - 2; /* 0x5000->0 .. 0xB000->3 */
-            if (window >= 0 && window <= 3) {
-                ss->bank[window] = val & ss->romMask;
-            }
+            if (window >= 0 && window <= 3)
+                mapper_set_bank(ss, (unsigned)window, val);
         }
         return;
     }
@@ -64,33 +82,49 @@ void msx_mapper_write(MSX_SubSlot *ss, UInt16 addr, UInt8 val)
          * windows 1/2/3 (any address in the page works). */
         if (addr >= 0x6000 && addr < 0xC000) {
             int window = (addr >> 13) - 2; /* 0x6000->1 .. 0xA000->3 */
-            if (window >= 0 && window <= 3) {
-                ss->bank[window] = val & ss->romMask;
-            }
+            if (window >= 0 && window <= 3)
+                mapper_set_bank(ss, (unsigned)window, val);
         }
         return;
     }
 
-    /* ASCII8: 0x6000/w0, 0x6800/w1, 0x7000/w2, 0x7800/w3.
-     * ASCII16 is approximated with this decode (see msx_guess_mapper). */
+    if (ss->mapperType == MSX_MAPPER_ASCII16) {
+        /* ASCII16 selects 16 KB pages: 0x6000 controls the 0x4000-0x7FFF
+         * pair and 0x7000 controls 0x8000-0xBFFF. Each 16 KB page is two
+         * 8 KB windows in our representation. */
+        if (addr >= 0x6000 && addr <= 0x67FF) {
+            unsigned pages = ss->romSize >> 14;
+            unsigned page = pages ? (unsigned)val % pages : 0;
+            mapper_set_bank(ss, 0, page * 2);
+            mapper_set_bank(ss, 1, page * 2 + 1);
+        } else if (addr >= 0x7000 && addr <= 0x77FF) {
+            unsigned pages = ss->romSize >> 14;
+            unsigned page = pages ? (unsigned)val % pages : 0;
+            mapper_set_bank(ss, 2, page * 2);
+            mapper_set_bank(ss, 3, page * 2 + 1);
+        }
+        return;
+    }
+
+    /* ASCII8: 0x6000/w0, 0x6800/w1, 0x7000/w2, 0x7800/w3. */
     if (addr >= 0x6000 && addr <= 0x67FF) {
-        ss->bank[0] = val & ss->romMask;
+        mapper_set_bank(ss, 0, val);
     } else if (addr >= 0x6800 && addr <= 0x6FFF) {
-        ss->bank[1] = val & ss->romMask;
+        mapper_set_bank(ss, 1, val);
     } else if (addr >= 0x7000 && addr <= 0x77FF) {
-        ss->bank[2] = val & ss->romMask;
+        mapper_set_bank(ss, 2, val);
     } else if (addr >= 0x7800 && addr <= 0x7FFF) {
-        ss->bank[3] = val & ss->romMask;
+        mapper_set_bank(ss, 3, val);
     }
 }
 
 MSX_MapperType msx_mapper_guess(const uint8_t *pImage, unsigned nSize)
 {
     if (!pImage) return MSX_MAPPER_NONE;
-    /* Anything that fits in a single 32KB page pair with no bank selects has
-     * no mapper. Small ROMs (<64KB) are treated as plain even if a stray
-     * 0x32 exists. */
-    if (nSize < 0x10000) return MSX_MAPPER_NONE;
+    /* Small power-of-two ROMs (<=32KB) have no mapper. Larger or trimmed
+     * images may still use bank registers; the idiom scan below decides. */
+    if (nSize <= 0x8000 && (nSize & (nSize - 1)) == 0)
+        return MSX_MAPPER_NONE;
 
     int nScc = 0, nKonami = 0, nAscii8 = 0, nAscii16 = 0;
     unsigned i;
@@ -118,14 +152,19 @@ MSX_MapperType msx_mapper_guess(const uint8_t *pImage, unsigned nSize)
     if (nAscii8 > 0) nAscii8--;
 
     if (nScc == 0 && nKonami == 0 && nAscii8 == 0 && nAscii16 == 0) {
-        /* No recognizable idiom: fall back to ASCII8 (the common MegaROM). */
-        return MSX_MAPPER_ASCII8;
+        /* No recognizable idiom: small images are plain ROMs, large ones use
+         * the common ASCII8 mapper. */
+        return nSize < 0x10000 ? MSX_MAPPER_NONE : MSX_MAPPER_ASCII8;
     }
+    /* ASCII16 titles often contain a few SCC-like addresses in data. Prefer
+     * ASCII16 when there is an ASCII16 idiom and no ASCII8/Konami evidence,
+     * unless SCC markers are numerous enough to indicate a real SCC cart. */
+    if (nAscii16 > 0 && nAscii8 == 0 && nKonami == 0 && nScc < 8)
+        return MSX_MAPPER_ASCII16;
     if (nScc > 0 && nScc >= nKonami && nScc >= nAscii8 && nScc >= nAscii16)
         return MSX_MAPPER_KONAMI_SCC;
     if (nKonami > 0 && nKonami >= nAscii8 && nKonami >= nAscii16)
         return MSX_MAPPER_KONAMI;
-    if (nAscii8 >= nAscii16) return MSX_MAPPER_ASCII8;
-    /* ASCII16 wins, but we approximate it with the shared ASCII8 decode. */
+    if (nAscii16 > nAscii8) return MSX_MAPPER_ASCII16;
     return MSX_MAPPER_ASCII8;
 }

@@ -16,6 +16,7 @@
 !/host-test/run_v9938_test.sh
 !/host-test/run_vdp_test_rom_test.sh
 !/host-test/run_vdp_hw_verification_test.sh
+!/host-test/run_mapper_policy_test.sh
 !/host-test/run_msx2_mapper_test.sh
 !/host-test/run_msx2_rtc_test.sh
 !/host-test/run_msx2_rtc_test.sh

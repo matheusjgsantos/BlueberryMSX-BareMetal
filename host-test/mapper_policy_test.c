@@ -103,6 +103,54 @@ static void test_ascii8(void) {
     assert(window_of(&ss, 0x6000) == 0xBB);
 }
 
+static void test_ascii16(void) {
+    uint8_t *img = calloc(1, ROM_SIZE);
+    MSX_SubSlot ss;
+    assert(img);
+    make_image(img);
+    init_slot(&ss, MSX_MAPPER_ASCII16, img, ROM_SIZE);
+
+    /* Power-on 16 KB pages: 0 at 0x4000, 1 at 0x8000. */
+    assert(window_of(&ss, 0x4000) == 0);
+    assert(window_of(&ss, 0x6000) == 1);
+    assert(window_of(&ss, 0x8000) == 2);
+    assert(window_of(&ss, 0xA000) == 3);
+
+    /* 0x6000 selects the 16 KB page at 0x4000-0x7FFF. */
+    msx_mapper_write(&ss, 0x6000, 1);
+    assert(window_of(&ss, 0x4000) == 2);
+    assert(window_of(&ss, 0x6000) == 3);
+    /* 0x7000 selects the 16 KB page at 0x8000-0xBFFF. */
+    msx_mapper_write(&ss, 0x7000, 2);
+    assert(window_of(&ss, 0x8000) == 4);
+    assert(window_of(&ss, 0xA000) == 5);
+
+    /* ASCII16 does not use the ASCII8 0x6800/0x7800 registers. */
+    msx_mapper_write(&ss, 0x6800, 3);
+    msx_mapper_write(&ss, 0x7800, 3);
+    assert(window_of(&ss, 0x4000) == 2);
+    assert(window_of(&ss, 0x8000) == 4);
+    free(img);
+}
+
+static void test_non_power_of_two_banks(void) {
+    /* 56 KiB = seven 8 KB banks; bank numbers must wrap modulo 7, not be
+     * truncated with a power-of-two mask (which would turn 1 into 0). */
+    uint8_t *img = calloc(1, 7 * 0x2000);
+    MSX_SubSlot ss;
+    assert(img);
+    for (unsigned b = 0; b < 7; b++) memset(img + b * 0x2000, b, 0x2000);
+    init_slot(&ss, MSX_MAPPER_ASCII8, img, 7 * 0x2000);
+
+    msx_mapper_write(&ss, 0x6000, 6);
+    assert(window_of(&ss, 0x4000) == 6);
+    msx_mapper_write(&ss, 0x6000, 7);
+    assert(window_of(&ss, 0x4000) == 0);
+    msx_mapper_write(&ss, 0x6000, 8);
+    assert(window_of(&ss, 0x4000) == 1);
+    free(img);
+}
+
 static void test_konami(void) {
     uint8_t *img = calloc(1, ROM_SIZE);
     MSX_SubSlot ss;
@@ -192,6 +240,8 @@ static void test_guess(void) {
 int main(void) {
     test_is_mapped();
     test_ascii8();
+    test_ascii16();
+    test_non_power_of_two_banks();
     test_konami();
     test_konami_scc();
     test_guess();
