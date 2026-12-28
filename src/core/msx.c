@@ -1,5 +1,6 @@
 #include <msx.h>
 #include <msx_mapper.h>
+#include <msx_disk.h>
 #include "../../src/chips/z80/R800.h"
 #include "../../src/chips/vdp/tms9918.h"
 #include "../../src/chips/vdp/v9938.h"
@@ -329,6 +330,14 @@ static UInt8 slot_read_mem(void *ref, UInt16 addr) {
 
     if (slot < NUM_SLOTS && sslot < NUM_SUBSLOTS) {
         MSX_SubSlot *ss = &machine->slots[slot].subslots[sslot];
+        /* National/WD2793 registers share the disk-ROM subslot's pages 1/2.
+         * Register addresses are intercepted; all other reads fall through
+         * to the ROM image. */
+        {
+            UInt8 diskValue;
+            if (msx_disk_read_memory(machine, slot, sslot, addr, &diskValue))
+                return diskValue;
+        }
         // Live cartridge bus: the whole subslot lives on a real RPMC
         // connector, so every byte comes from the physical cartridge.
         if (ss->busSlot >= 0)
@@ -394,6 +403,9 @@ static void slot_write_mem(void *ref, UInt16 addr, UInt8 val) {
 
     if (slot < NUM_SLOTS && sslot < NUM_SUBSLOTS) {
         MSX_SubSlot *ss = &machine->slots[slot].subslots[sslot];
+        /* National/WD2793 registers share the disk-ROM subslot's pages 1/2. */
+        if (msx_disk_write_memory(machine, slot, sslot, addr, val))
+            return;
         // Live cartridge bus: pass the write to the real cartridge so its
         // mapper/bank register or on-board RAM sees it (ROM-array writes to
         // emulated slots stay ignored below).
@@ -813,6 +825,7 @@ MSX_Machine* msx_create() {
 void msx_destroy(MSX_Machine *machine) {
     if (!machine) return;
     psg_log_clear();
+    msx_disk_detach(machine);
     for (int s = 0; s < NUM_SLOTS; s++)
         for (int t = 0; t < NUM_SUBSLOTS; t++) {
             if (machine->slots[s].subslots[t].pRomImage)

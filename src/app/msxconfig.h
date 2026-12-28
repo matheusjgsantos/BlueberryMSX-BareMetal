@@ -78,6 +78,8 @@ struct MSXConfig
 	int nMsxbusReadDelay;	// post-WAIT settle iterations for memory reads
 	int nMachine;		// msx.machine: 0=MSX1, 1=MSX2 (MSX2+ deferred)
 	int nCartMapper;	// MsxMapper
+	char sDiskA[128];	// disk.drivea: raw floppy image on the data partition
+	bool bDiskWrite;	// disk.write: persist sector writes to the image
 
 	MSXConfig (void)
 	:	nLogMode (MsxLogUart),
@@ -94,9 +96,11 @@ struct MSXConfig
 		nMsxbusSlot3 (2),	// connector 3 -> primary slot 2 (3 is RAM)
 		nMsxbusReadDelay (16),	// WAIT signals ready; less settle than ref's 100
 		 nMachine (0),		// MSX1 default; 3 selects ColecoVision
-		nCartMapper (MsxMapperAuto)
+		nCartMapper (MsxMapperAuto),
+		bDiskWrite (true)		// floppy writes are persisted by default
 	{
 		strcpy (sCaptureDir, "MSX/CAPTURE");
+		sDiskA[0] = '\0';
 	}
 };
 

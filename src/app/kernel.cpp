@@ -18,6 +18,7 @@
 
 extern "C" {
 #include <msx.h>
+#include <msx_disk.h>
 #include "tms9918.h"
 #include "v9938.h"
 }
@@ -185,6 +186,152 @@ boolean CKernel::LoadBios (void)
 	WriteLog ("App", "Stage 10: C-BIOS loaded from SD BIOS/");
 	LogLine ("C-BIOS loaded from SD (BIOS/)");
 	return TRUE;
+}
+
+// Attach the National/WD2793 disk interface to the C-BIOS disk-ROM subslot.
+// With no configured media the controller still responds, reporting an empty
+// drive; this keeps C-BIOS from waiting forever on a floating register window.
+boolean CKernel::LoadDisk (void)
+{
+	if (m_pMachine == 0 || m_pMachine->machineType != MSX_MACHINE_MSX2)
+	{
+		return TRUE;
+	}
+
+	unsigned char *pImage = 0;
+	unsigned nSize = 0;
+	if (m_bFsMounted && m_Config.sDiskA[0] != '\0')
+	{
+		unsigned hFile = m_FileSystem.FileOpen (m_Config.sDiskA);
+		if (hFile == 0)
+		{
+			char sBuf[192];
+			snprintf (sBuf, sizeof sBuf, "DISK: cannot open %s (empty drive A)",
+				 m_Config.sDiskA);
+			LogLine (sBuf);
+		}
+		else
+		{
+			unsigned nCap = 64 * 1024;
+			pImage = (unsigned char *) malloc (nCap);
+			if (pImage != 0)
+			{
+				for (;;)
+				{
+					if (nSize == nCap)
+					{
+						if (nCap >= 2 * 1024 * 1024)
+						{
+							break;
+						}
+						unsigned nNew = nCap * 2;
+						unsigned char *pNew = (unsigned char *) malloc (nNew);
+						if (pNew == 0)
+						{
+							break;
+						}
+						memcpy (pNew, pImage, nSize);
+						free (pImage);
+						pImage = pNew;
+						nCap = nNew;
+					}
+					unsigned n = m_FileSystem.FileRead (hFile, pImage + nSize,
+						nCap - nSize);
+					if (n == 0 || n == 0xFFFFFFFF)
+					{
+						break;
+					}
+					nSize += n;
+				}
+			}
+			m_FileSystem.FileClose (hFile);
+		}
+	}
+
+	// MSX2's C-BIOS disk ROM lives in slot 3-1. MSX2+ would use 3-3 with
+	// music in 3-1, but that machine profile remains gated.
+	int nSubSlot = 1;
+	if (!msx_disk_attach (m_pMachine, 3, nSubSlot, pImage, nSize,
+			      m_Config.bDiskWrite))
+	{
+		free (pImage);
+		LogLine ("DISK: failed to attach WD2793");
+		return FALSE;
+	}
+	free (pImage);
+
+	if (nSize != 0)
+	{
+		char sBuf[160];
+		snprintf (sBuf, sizeof sBuf, "DISK: drive A = %s (%u bytes, %s)",
+			 m_Config.sDiskA, nSize, m_Config.bDiskWrite ? "writable" : "read-only");
+		LogLine (sBuf);
+	}
+	else
+	{
+		LogLine ("DISK: drive A empty");
+	}
+	return TRUE;
+}
+
+// Persist a dirty floppy image. The whole raw image is rewritten because the
+// C-BIOS driver does not expose sector-level writes to the host. This runs on
+// core 0 only; the MSX task requests it through the cross-core handoff.
+void CKernel::FlushDisk (void)
+{
+	if (m_pMachine == 0 || !m_bFsMounted || !m_Config.bDiskWrite ||
+	    m_Config.sDiskA[0] == '\0')
+	{
+		return;
+	}
+
+	unsigned nSize = 0;
+	int bDirty = 0;
+	const unsigned char *pImage = msx_disk_lock_image (m_pMachine, &nSize, &bDirty);
+	if (pImage == 0)
+	{
+		return;
+	}
+	if (!bDirty || nSize == 0)
+	{
+		msx_disk_unlock_image (m_pMachine, 0);
+		return;
+	}
+
+	unsigned hFile = m_FileSystem.FileCreate (m_Config.sDiskA);
+	if (hFile == 0)
+	{
+		msx_disk_unlock_image (m_pMachine, 0);
+		LogLine ("DISK: cannot create image for writeback");
+		return;
+	}
+	unsigned nWritten = 0;
+	while (nWritten < nSize)
+	{
+		unsigned n = m_FileSystem.FileWrite (hFile, pImage + nWritten,
+			nSize - nWritten);
+		if (n == 0 || n == 0xFFFFFFFF)
+		{
+			break;
+		}
+		nWritten += n;
+	}
+	m_FileSystem.FileClose (hFile);
+	int bOK = nWritten == nSize;
+	msx_disk_unlock_image (m_pMachine, bOK);
+
+	if (bOK)
+	{
+		m_FileSystem.Synchronize ();
+		char sBuf[96];
+		snprintf (sBuf, sizeof sBuf, "DISK: wrote %u bytes back to %s",
+			 nWritten, m_Config.sDiskA);
+		LogLine (sBuf);
+	}
+	else
+	{
+		LogLine ("DISK: image writeback failed (image may be damaged)");
+	}
 }
 
 // Load one of the embedded 32K cartridges into slot 1, subslot 0.
@@ -699,6 +846,7 @@ CKernel::CKernel (void):
 	, m_bCaptureDone (FALSE)
 	, m_bCaptureWritten (FALSE)
 	, m_bLogFlushReq (FALSE)
+	, m_bDiskFlushReq (FALSE)
 {
 	diag_uart ('9');	// all member ctors (incl. m_VCHIQ) completed
 
@@ -1011,6 +1159,12 @@ TShutdownMode CKernel::Run (void)
 	}
 	BootStatus ("boot: C-BIOS loaded");
 
+	if (!LoadDisk ())
+	{
+		LogLine ("FATAL: disk initialization failed");
+		return ShutdownHalt;
+	}
+
 	if (m_pMachine->machineType == MSX_MACHINE_COLECOVISION)
 	{
 		if (m_nCurrentCart == CartRomFile && !LoadCartRomFile (m_pMachine))
@@ -1133,12 +1287,18 @@ TShutdownMode CKernel::Run (void)
 			FlushFileLog ();
 		}
 
+		if (TakeDiskFlushRequest ())
+		{
+			FlushDisk ();
+		}
+
 		// Remote control channel (USB CDC gadget, or the UART when it is
 		// free). Non-blocking; also releases timed key holds and TYPE keys.
 		PollControl ();
 		if (m_bBoardReboot)
 		{
 			LogLine ("CTRL: board reboot requested");
+			FlushDisk ();
 			FlushFileLog ();
 			return ShutdownReboot;
 		}
@@ -1184,6 +1344,7 @@ TShutdownMode CKernel::Run (void)
 		m_Scheduler.Yield ();
 	}
 
+	FlushDisk ();
 	return ShutdownHalt;
 }
 
@@ -1422,6 +1583,8 @@ boolean CKernel::TakeStepRequest (void)
 
 void CKernel::DoReset (void)
 {
+	// Persist floppy writes before tearing down the old machine.
+	FlushDisk ();
 	// Clear the pointer *before* destroying: the USB IRQ handler writes the PPI
 	// key matrix through m_pMachine, and a key event arriving between the
 	// destroy and the re-create would write into freed memory.
@@ -1445,6 +1608,11 @@ void CKernel::DoReset (void)
 
 	if (!LoadBios ())
 	{
+		return;
+	}
+	if (!LoadDisk ())
+	{
+		LogLine ("DISK: initialization failed during reset");
 		return;
 	}
 	if (m_pMachine->machineType == MSX_MACHINE_COLECOVISION)
@@ -2822,6 +2990,18 @@ boolean CKernel::TakeLogFlushRequest (void)
 	}
 
 	m_bLogFlushReq = FALSE;
+	DataMemBarrier ();
+	return TRUE;
+}
+
+boolean CKernel::TakeDiskFlushRequest (void)
+{
+	if (!m_bDiskFlushReq)
+	{
+		return FALSE;
+	}
+
+	m_bDiskFlushReq = FALSE;
 	DataMemBarrier ();
 	return TRUE;
 }

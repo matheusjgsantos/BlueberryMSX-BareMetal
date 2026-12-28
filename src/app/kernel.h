@@ -167,6 +167,9 @@ public:
 	// on core 0, so the MSX task asks the scheduler to write boot.log.
 	void RequestLogFlush (void)       { m_bLogFlushReq = TRUE; }
 	boolean TakeLogFlushRequest (void);
+	// Core 1 -> core 0 floppy writeback handoff (filesystem is core 0 only).
+	void RequestDiskFlush (void)      { m_bDiskFlushReq = TRUE; }
+	boolean TakeDiskFlushRequest (void);
 
 	// Core 1 release: set TRUE by Run() once the machine and the frame
 	// loop object exist; CMSXMultiCore::Run(1) spins on it from the end
@@ -293,6 +296,11 @@ public:
 	// Load the C-BIOS ROM set for the configured machine from BIOS/ on the
 	// SD data partition. A missing BIOS is fatal (returns FALSE).
 	boolean LoadBios (void);
+	// Attach the WD2793 to the disk-ROM subslot and load disk.drivea (if set).
+	// A missing/unreadable image leaves an empty drive, not a wedged FDC.
+	boolean LoadDisk (void);
+	// Persist a dirty floppy image (core 0 only; called via the handoff).
+	void FlushDisk (void);
 	void MsxbusBringUp (void);
 	void DumpCartridges (void);
 	void ProbeMfrMapper (void);
@@ -499,6 +507,7 @@ private:
 	volatile boolean m_bCaptureDone;
 	volatile boolean m_bCaptureWritten;
 	volatile boolean m_bLogFlushReq;
+	volatile boolean m_bDiskFlushReq;
 	CSpinLock m_LogLock;
 };
 

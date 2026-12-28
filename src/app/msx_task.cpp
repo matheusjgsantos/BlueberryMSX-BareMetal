@@ -19,6 +19,7 @@ extern "C"
 #include "R800.h"
 #include "tms9918.h"
 #include "v9938.h"
+#include "msx_disk.h"
 }
 
 // Per-frame CPU budget in R800 master-clock ticks. msx_step_frame runs until
@@ -414,6 +415,13 @@ void CMsxTask::Run (void)
 		msx_step_frame (machine, msx_frame_ticks (machine));
 		m_pKernel->SetInStep (FALSE);
 		m_pKernel->IncFrames ();
+
+		// Sector writes are batched: ask core 0 to flush once the emulated
+		// software has had time to finish a multi-sector file operation.
+		if ((m_pKernel->GetFrames () % 60) == 0 && msx_disk_dirty (machine))
+		{
+			m_pKernel->RequestDiskFlush ();
+		}
 
 		// One batch of PSG audio per emulated frame, sized from the real
 		// wall-clock interval: feed rate and pitch stay exact even when

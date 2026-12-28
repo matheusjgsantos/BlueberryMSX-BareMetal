@@ -167,6 +167,16 @@ def build_sprite(path):
     a.label("wait_vr")
     a.db(0xDB, 0x99, 0xE6, 0x40)
     a.jr_z("wait_vr")
+    # C-BIOS 0.37 may leave F set. Ninth-sprite detection is only active
+    # while F is clear, so discard the old status and measure a fresh frame.
+    emit_status_read(a, 0, 0xC102)
+    emit_vdp_reg(a, 15, 2)
+    a.label("wait_active_2")
+    a.db(0xDB, 0x99, 0xE6, 0x40)
+    a.jr_nz("wait_active_2")
+    a.label("wait_vr_2")
+    a.db(0xDB, 0x99, 0xE6, 0x40)
+    a.jr_z("wait_vr_2")
     emit_status_read(a, 0, 0xC101)
     emit_marker(a, 0xC100, 0xA5)
     a.db(0xC9)

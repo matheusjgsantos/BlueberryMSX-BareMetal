@@ -1,0 +1,73 @@
+# C-BIOS 0.37 test images (2026-12-28)
+
+Development bundle for the C-BIOS 0.37 loader update. **Not a release and not
+yet hardware-verified.** `release/v1.0/` is unchanged.
+
+## Images
+
+| File | Target | Build |
+|---|---|---|
+| `msx-pi3.img` | Pi Zero 2 W, Pi 3A+/3B+, CM3/CM3+ | `RASPPI=3`, isolated Circle tree `/data/Projects/MSX/circle-msx2-build` |
+| `msx-pi4.img` | Pi 4B, CM4, Pi 400 | `RASPPI=4`, standard xHCI USB |
+| `msx-pi4-cm4s-dwc2.img` | CM4S | `RASPPI=4 CM4S_DWHCI=1`; use with `[cm4] otg_mode=1` |
+
+Build results:
+
+- Pi 3: 609,960 bytes, `_end=0x001b40f0`.
+- Pi 4 xHCI: 658,216 bytes, `_end=0x001bfff8`.
+- CM4S DWC2: 640,160 bytes, `_end=0x001bb978`.
+- All are below Circle's `0x208000` kernel limit. The only compiler warnings
+  were the existing `ARM_ALLOW_MULTI_CORE` redefinitions.
+
+The Pi 4 tree's USB library must be rebuilt for the selected variant; mixing
+xHCI and DWC2 archives causes a link failure. The images above were produced
+from clean app builds after rebuilding `lib/usb` for the matching variant.
+
+## BIOS payload
+
+Copy the contents of `bios/cbios-0.37/` into `BIOS/` on the **data
+partition**, preserving unrelated local files. In particular, C-BIOS 0.37
+requires the split `cbios_sub_msx2.rom` / `cbios_sub_msx2+.rom` names; the old
+`cbios_sub.rom` is not part of this release.
+
+The payload's exact SHA-256 sums are in `bios/cbios-0.37/SHA256SUMS`.
+
+## Host verification
+
+Passed on 2026-12-28:
+
+- `run_v9938_test.sh` (V9938, conformance, raster split, command and
+  incremental-command tests)
+- `run_vdp_test_rom_test.sh`
+- `run_vdp_advanced_test_rom_test.sh`
+- `run_vdp_hw_verification_test.sh`
+- `run_msx2_mapper_test.sh`
+- `run_msx2_rtc_test.sh`
+- framebuffer blit test
+- `run_msx1_boot_test.sh`
+- `run_msx2_boot_test.sh`
+- `run_cbios_basic_boot_test.sh` (MSX1, MSX2 and MSX2+ ROM-set BASIC prompts)
+- `run_disk_fdc_test.sh` (National WD2793 registers and sector read/write/errors)
+- `run_cbios_disk_boot_test.sh` (generated boot disk and no-media fallback)
+- `run_coleco_machine_test.sh`
+- Circle FAT16/FAT32 path test (102 files, no cross-links)
+- C-BIOS 0.37 payload rebuild from pinned C-BIOS/pasmo commits: all ROMs and
+  `SHA256SUMS` match byte-for-byte.
+
+## Hardware verification still required
+
+1. Ensure HDMI is selected (`ignore_lcd=1` in `config.txt` for the HDMI
+   capture setup; DSI uses `ignore_lcd=0`).
+2. Install the matching image boot-only and copy the C-BIOS 0.37 payload to
+   `BIOS/` on the data partition.
+3. Verify MSX1 and MSX2 reach the clean-room BASIC prompt with no cartridge.
+4. Verify a cartridge still boots through the C-BIOS 0.37 slot search.
+5. Optional disk check: copy `DISK_BOOT.DSK` to the data partition and set
+   `disk.drivea=DISK_BOOT.DSK` in `msx.ini`. The generated boot sector copies
+   a marker and loops at `C029`; `PEEK C200` should return `44` (`'D'`).
+   Removing `disk.drivea` should return to the Disk BASIC prompt.
+6. Record board, image SHA-256, UART log, capture and result here.
+
+This bundle also includes the National WD2793 disk controller and raw-image
+media path. Track formatting, exact rotational timing and the MSX2+ disk layout
+remain open; the whole-disk release gate is not complete.

@@ -248,6 +248,27 @@ bool MsxConfig_Load (MSXConfig *pCfg, CFATFileSystem *pFs)
 				pCfg->nMsxbusReadDelay = (int) n;
 			}
 		}
+		else if (!strcasecmp (pKey, "disk.drivea")
+		      || !strcasecmp (pKey, "disk.a"))
+		{
+			size_t n = strlen (pVal);
+			bool bSafe = n > 0 && n < sizeof pCfg->sDiskA
+				&& pVal[0] != '/' && strstr (pVal, "..") == 0;
+			for (size_t i = 0; bSafe && i < n; i++)
+			{
+				unsigned char c = (unsigned char) pVal[i];
+				if (!(isalnum (c) || c == '_' || c == '-' || c == '/' || c == '.'))
+					bSafe = false;
+			}
+			if (bSafe)
+			{
+				strcpy (pCfg->sDiskA, pVal);
+			}
+		}
+		else if (!strcasecmp (pKey, "disk.write"))
+		{
+			pCfg->bDiskWrite = StrTrue (pVal);
+		}
 	}
 
 	return bParsed;

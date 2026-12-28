@@ -7,7 +7,7 @@
 static void load_rom(MSX_Machine *m, unsigned offset, const char *name)
 {
     char path[128];
-    snprintf(path, sizeof path, "release/v1.0/BIOS/%s", name);
+    snprintf(path, sizeof path, "bios/cbios-0.37/%s", name);
     FILE *f = fopen(path, "rb");
     if (!f) { perror(path); exit(1); }
     unsigned char image[0x10000];

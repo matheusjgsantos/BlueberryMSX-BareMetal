@@ -97,3 +97,20 @@ bare-metal app.
 Expected split registers: `R0=00 R1=60 R2=06 R3=80 R4=00 R9=80 R19=64 R23=00`;
 rows 0-99 contain green background pixels and rows 100-191 contain red
 background pixels (rows 192-211 are border/blank).
+
+## Disk image
+
+`make_disk_test_image.py` writes a 720 KiB raw MSX floppy (`DISK_BOOT.DSK`)
+with a boot sector that C-BIOS enters at `C01E`. The sector copies the marker
+`DISK-BOOT-OK` to `C200` and loops at `C029`, making it suitable for both the
+host disk-boot test and a hardware UART/PEEK check:
+
+```sh
+python3 tools/hwlab/test-rom/make_disk_test_image.py DISK_BOOT.DSK
+# In msx.ini on the data partition:
+#   disk.drivea=DISK_BOOT.DSK
+```
+
+After boot, `STATUS` should show PC near `C029` and `PEEK C200` should return
+`44` (ASCII `D`). The host equivalent is
+`sh host-test/run_cbios_disk_boot_test.sh`.

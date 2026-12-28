@@ -32,7 +32,7 @@ struct V9938TraceLaunch {
 extern struct V9938TraceLaunch v9938_trace_launch[32];
 #endif
 
-#define BIOS_DIR "release/v1.0/BIOS/"
+#define BIOS_DIR "bios/cbios-0.37/"
 
 static void load_rom(MSX_Machine *machine, int slot, int subslot,
                      unsigned offset, const char *name)
@@ -73,7 +73,7 @@ int main(int argc, char **argv)
     memset(machine->slots[3].subslots[2].data, 0, SLOT_MAX_SIZE);
     load_rom(machine, 0, 0, 0x0000, "cbios_main_msx2.rom");
     load_rom(machine, 0, 0, 0x8000, "cbios_logo_msx2.rom");
-    load_rom(machine, 3, 0, 0x0000, "cbios_sub.rom");
+    load_rom(machine, 3, 0, 0x0000, "cbios_sub_msx2.rom");
     machine->bus.write_io(machine->bus.ref, 0xA8, 0xC0);
 
     MSX_MapperType mapper = msx_guess_mapper(cart, (unsigned)size);

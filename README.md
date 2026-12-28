@@ -24,6 +24,41 @@ from partition 2, and keeps its cartridge/frame dumps off the boot files.
 `BIOS/` must contain the C-BIOS files shipped in the release bundle. `ROMS/` is
 optional; ROM images can also be placed in subdirectories on the data partition.
 
+## C-BIOS 0.37, BASIC and disk status
+
+The development payload in `bios/cbios-0.37/` upgrades the emulator to
+[C-BIOS 0.37](https://github.com/cbios/cbios). Its main ROMs include the
+clean-room BASIC, and with no cartridge inserted C-BIOS reaches the BASIC
+prompt. The payload also contains the WD2793 disk ROM, MSX-DOS 2 ROM, MSX-MUSIC
+ROM and Kanji images. Rebuild it from the pinned sources with:
+
+```sh
+tools/cbios/build-0.37.sh
+```
+
+C-BIOS 0.37 splits the SUB ROM, so the loader now uses
+`cbios_sub_msx2.rom` for MSX2 and `cbios_sub_msx2+.rom` for the MSX2+ BIOS set;
+the old `cbios_sub.rom` is not part of 0.37. Copy the *contents* of
+`bios/cbios-0.37/` into `BIOS/` on the data partition (preserving local files
+such as `colecovision.rom`). `bios/cbios-0.37/README.md` lists the per-machine
+layout and checksums. `release/v1.0/` intentionally keeps its verified payload
+until a new release is qualified.
+
+The BASIC integration is host-tested by `sh
+host-test/run_cbios_basic_boot_test.sh`, which boots to the MSX1, MSX2 and
+MSX2+ C-BIOS BASIC prompts. This does not make MSX2+ a supported machine
+profile.
+
+The MSX2 profile now loads `cbios_disk.rom` in slot 3-1 and attaches a
+National-style WD2793 controller. Set `disk.drivea=path/to/image.dsk` in
+`msx.ini` to mount a raw floppy in drive A; `disk.write=off` makes it
+read-only. With no image, C-BIOS reports an empty drive and returns to Disk
+BASIC. Dirty images are written back in the background and before reset. The
+host suite covers CHS sector reads/writes, write-protect and missing-sector
+errors, a generated disk booting through C-BIOS, and the no-media fallback.
+Track formatting and cycle-exact disk timing are not implemented, so the
+whole-disk release gate remains open.
+
 ### Create a bootable SD card from an empty card
 
 #### 1. Clone Circle and set the paths
@@ -258,8 +293,10 @@ panels, use the `ignore_lcd` display selector documented in
 `msx.ini` controls machine type, logging, cartridge selection, and physical bus
 behavior. Common settings include `machine=msx1`, `cart.mapper=auto|ascii8|
 konami|konamiscc|none`, `msxbus=on|off`, `msxbus.dump=on|off`, and
-`msxbus.dumpmapper=linear|konami|konamiscc|ascii8`. Only MSX1 is currently
-implemented; MSX2/2+ BIOS sets are included for future core support.
+`msxbus.dumpmapper=linear|konami|konamiscc|ascii8`. `machine=msx2` selects the
+in-progress MSX2 profile; MSX2+ is not qualified and `machine=msx2+` currently
+falls back to MSX1. See `Docs/MSX2_COMPLETION.md` for the remaining gates and
+`bios/cbios-0.37/README.md` for the C-BIOS payload layout.
 
 Use the overlay menu to open **ROM FROM FILE** and load `.rom`, `.bin`, `.mx1`,
 `.mx2`, or `.col` files from the data partition. USB keyboard F11 opens the

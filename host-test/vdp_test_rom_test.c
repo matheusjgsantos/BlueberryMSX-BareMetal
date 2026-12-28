@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define BIOS_DIR "release/v1.0/BIOS/"
+#define BIOS_DIR "bios/cbios-0.37/"
 #define WHITE 0x00FFFFFFu
 #define GREEN 0x0000FF00u
 #define RED   0x00FF0000u
@@ -59,7 +59,7 @@ static MSX_Machine *boot_cartridge(const char *rom)
     memset(machine->slots[3].subslots[2].data, 0, SLOT_MAX_SIZE);
     load_file(machine, 0, 0, 0x0000, BIOS_DIR "cbios_main_msx2.rom", 0x10000);
     load_file(machine, 0, 0, 0x8000, BIOS_DIR "cbios_logo_msx2.rom", 0x10000);
-    load_file(machine, 3, 0, 0x0000, BIOS_DIR "cbios_sub.rom", 0x10000);
+    load_file(machine, 3, 0, 0x0000, BIOS_DIR "cbios_sub_msx2.rom", 0x10000);
     load_file(machine, 1, 0, 0x4000, rom, 0x4000);
     machine->bus.write_io(machine->bus.ref, 0xA8, 0xC0);
 

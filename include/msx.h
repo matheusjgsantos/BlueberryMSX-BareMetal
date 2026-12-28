@@ -14,7 +14,7 @@ typedef enum {
     MSX_MACHINE_COLECOVISION = 2
 } MSX_MachineType;
 
-typedef struct {
+typedef struct MSX_Machine {
     MSX_Bus bus;
     /* CPU context (include/msx_cpu.h): execution, master-tick clock and the
      * interrupt line. Machines must use this, not a concrete CPU type. */
@@ -33,6 +33,10 @@ typedef struct {
      * the core has no clock of its own. */
     MSX_RTC *rtc;
     int64_t rtc_now;
+    /* Optional National-style WD2793 disk interface (opaque MSX_FDC). */
+    void *disk;
+    int diskSlot;
+    int diskSubSlot;
     UInt8 *coleco_memory;
     UInt8 coleco_joystick;
     UInt8 coleco_keypad;

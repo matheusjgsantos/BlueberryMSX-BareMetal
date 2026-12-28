@@ -9,16 +9,16 @@
 //
 //   MSX1    BIOS/cbios_main_msx1.rom  -> slot 0/0 @ 0x0000
 //           BIOS/cbios_logo_msx1.rom  -> slot 0/0 @ 0x8000
-//   MSX2    ... msx2 main/logo + BIOS/cbios_sub.rom   -> slot 3/0 @ 0x0000
-//   MSX2+   ... msx2+ main/logo + sub + BIOS/cbios_music.rom -> slot 3/1 @ 0x4000
+//   MSX2    ... msx2 main/logo + BIOS/cbios_sub_msx2.rom -> slot 3/0 @ 0x0000
+//                               + BIOS/cbios_disk.rom -> slot 3/1 @ 0x4000
+//   MSX2+   ... msx2+ main/logo + BIOS/cbios_sub_msx2+.rom
+//                                      + BIOS/cbios_music.rom
+//                                      -> slot 3/1 @ 0x4000
 //
-// This replaces the C-BIOS images that used to be linked into msx.img. A
-// missing BIOS is fatal: the machine cannot boot without one, so the caller
-// must halt when Bios_Load() fails.
-//
-// NOTE: only MSX1 is complete. The MSX2/MSX2+ sets are mapped and loadable,
-// but those machines additionally need the MSX2 secondary-slot register
-// (memory-mapped 0xFFFF) and a V9938/V9958 VDP in the core before they boot.
+// C-BIOS 0.37's split SUB-ROM names are required; the old cbios_sub.rom is
+// not part of that release. This replaces the C-BIOS images that used to be
+// linked into msx.img. A missing BIOS is fatal: the machine cannot boot
+// without one, so the caller must halt when Bios_Load() fails.
 //
 
 #ifndef _msx_biosrom_h

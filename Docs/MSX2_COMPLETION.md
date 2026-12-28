@@ -375,11 +375,22 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       No battery-file persistence yet (documented policy). Host-tested;
       hardware verification pending.
 - [ ] Disk controller/ROM/media boot and software-visible timing/errors.
+      C-BIOS 0.37's `cbios_disk.rom` loads in slot 3-1 for MSX2 and a
+      National-style WD2793 (`src/core/msx_disk.c`) answers at
+      `0x7FB8-0x7FBC`. Raw drive-A images come from `disk.drivea` in
+      `msx.ini`; empty drives report not-ready and C-BIOS returns to Disk
+      BASIC, and dirty images are written back through core 0. Host coverage
+      includes CHS sector reads/writes, write-protect, RNF, a generated
+      C-BIOS boot disk and the no-media fallback (`run_disk_fdc_test.sh`,
+      `run_cbios_disk_boot_test.sh`). Track formatting, two-drive media
+      management, exact rotational/DRQ timing and the MSX2+ 3-1 music / 3-3
+      disk layout remain open, so the whole-disk gate is not complete.
 - [ ] BIOS/BASIC boot and applicable firmware expectations explicitly tested.
-      C-BIOS MSX1/MSX2 boot is covered by `run_msx1_boot_test.sh` and
-      `run_msx2_boot_test.sh` (including the mapper setup above). A BASIC
-      ROM/firmware image and its boot expectations are not present in this
-      tree, so BASIC boot remains open.
+      C-BIOS 0.37 clean-room BASIC reaches its MSX1, MSX2 and MSX2+ ROM-set
+      prompts in `host-test/cbios_basic_boot_test.c` (run with
+      `run_cbios_basic_boot_test.sh`). The MSX2+ check runs on the MSX2 core
+      profile; it is not MSX2+ machine qualification. On-device BASIC/cartridge
+      boot and the applicable firmware expectations remain hardware-pending.
 - [x] Physical slot, mapper, keyboard, joystick and PSG regressions remain
       intact. Host regressions pass: `mapper_policy_test` (ASCII8/16,
       Konami, Konami-SCC, non-power-of-two bank counts and guess),
@@ -428,6 +439,9 @@ gcc -O1 -Wall -Wextra -Isrc/app host-test/framebuffer_blit_test.c \
 ./host-test/framebuffer_blit_test
 sh host-test/run_msx1_boot_test.sh
 sh host-test/run_msx2_boot_test.sh
+sh host-test/run_cbios_basic_boot_test.sh
+sh host-test/run_disk_fdc_test.sh
+sh host-test/run_cbios_disk_boot_test.sh
 sh host-test/run_coleco_machine_test.sh
 bash host-test/circle_fat/run_fat_path_test.sh
 make -C src/app RASPPI=3
@@ -1013,3 +1027,24 @@ gcc -O1 -Wall -Wextra -Iinclude -Isrc/chips/vdp -Isrc/app \
     -o host-test/vdp_capture_replay
 ./host-test/vdp_capture_replay CAPTURE.VDS CAPTURE.CMD OUTPUT.PPM
 ```
+
+- C-BIOS 0.37 upgrade and initial WD2793/media tranche (2026-12-28):
+  payload built from C-BIOS `dce609c` with pasmo `caa08a4`; split
+  `cbios_sub_msx2.rom` / `cbios_sub_msx2+.rom` loading, clean-room BASIC and
+  `cbios_disk.rom` in MSX2 slot 3-1. `src/core/msx_disk.c` implements the
+  National memory-mapped register window, Type-I restore/seek/step, Type-II
+  polled 512-byte sector reads/writes, read-address IDs, write-protect,
+  not-ready and RNF. Drive A uses `disk.drivea`; `disk.write=off` protects the
+  image; dirty writeback is serialized through a core-0 handoff. Empty drives
+  report not-ready and return to Disk BASIC. Host checks:
+  `run_cbios_basic_boot_test.sh` (MSX1/MSX2/MSX2+ ROM-set BASIC prompts),
+  `run_disk_fdc_test.sh`, `run_cbios_disk_boot_test.sh` (generated boot disk
+  and no-media fallback) and the full documented suite pass; the disk tests
+  also pass under ASan/UBSan. An external local `MSX-DOS.dsk` reaches the
+  `MSX-DOS version 1.05` / `A>` prompt in the host integration probe.
+  Images in `test-images/2026-12-28-cbios-0.37/`: Pi 3 609,960 B
+  (`_end=0x001b40f0`), Pi 4 xHCI 658,216 B (`_end=0x001bfff8`), CM4S DWC2
+  640,160 B (`_end=0x001bb978`). **Hardware verification pending**: C-BIOS
+  BASIC, cartridge boot and `DISK_BOOT.DSK` still need to run on the board;
+  track formatting, exact rotational timing, two-drive media handling and the
+  MSX2+ music/disk split remain open.
