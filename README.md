@@ -305,11 +305,13 @@ falls back to MSX1. See `Docs/MSX2_COMPLETION.md` for the remaining gates and
 `bios/cbios-0.37/README.md` for the C-BIOS payload layout.
 
 Use the overlay menu to open **ROM FROM FILE** and load `.rom`, `.bin`, `.mx1`,
-`.mx2`, or `.col` files from the data partition. On the MSX2 profile,
+`.mx2`, or `.col` files from the data partition. On the MSX1 and MSX2 profiles,
 **DISK FROM FILE** opens the same browser filtered to `.dsk` images; selecting
-one mounts it in drive A and reboots for a no-cartridge disk boot. USB keyboard
-F11 opens the overlay; use arrows and Enter to navigate. The UART `ROM <path>`
-and `DISK <path>` commands provide the same boot selections remotely.
+one inserts it in drive A without rebooting, so multi-disk games can continue.
+Press **ALT+F12** when a reboot/boot from the inserted disk is wanted. USB
+keyboard F11 opens the overlay; use arrows and Enter to navigate. The UART
+`ROM <path>` command boots a ROM immediately, while `DISK <path>` inserts a
+DSK without resetting (then use ALT+F12 or the remote F12 action to reboot).
 
 ## Release notes
 

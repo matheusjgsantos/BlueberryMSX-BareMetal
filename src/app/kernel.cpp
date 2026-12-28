@@ -850,18 +850,20 @@ int CKernel::BrowserEnter (void)
 		return 2;
 	}
 
-	// A file: select it and boot. Disk mode mounts the image in drive A and
-	// uses the pseudo-cart entry that leaves the cartridge slots empty.
+	// A file: select it and apply. A disk image is inserted into drive A
+	// without rebooting so multi-disk games can continue; ALT+F12 performs
+	// the requested reboot. ROM selection keeps its boot-on-select behavior.
 	if (m_nBrowserMode == 1)
 	{
 		SetDiskPath (sClean);
 		SetCurrentCart (CartDiskFile);
+		m_bBrowserOpen = FALSE;
+		m_bOverlayOpen = FALSE;
+		return 3;
 	}
-	else
-	{
-		SetRomPath (sClean);
-		SetCurrentCart (CartRomFile);
-	}
+
+	SetRomPath (sClean);
+	SetCurrentCart (CartRomFile);
 	m_bBrowserOpen = FALSE;
 	m_bOverlayOpen = FALSE;
 	RequestReset ();
@@ -904,6 +906,7 @@ CKernel::CKernel (void):
 	, m_bInStep (FALSE)
 	, m_bResetRequest (FALSE)
 	, m_bStepRequest (FALSE)
+	, m_bDiskSwapRequest (FALSE)
 	, m_nFrames (0)
 	, m_bSerialEnabled (TRUE)
 	, m_bFileLog (FALSE)
@@ -930,6 +933,8 @@ CKernel::CKernel (void):
 	, m_bMsxGo (FALSE)
 	, m_bResetArmed (FALSE)
 	, m_bResetDone (FALSE)
+	, m_bDiskSwapArmed (FALSE)
+	, m_bDiskSwapDone (FALSE)
 	, m_bCaptureArmed (FALSE)
 	, m_bCaptureDone (FALSE)
 	, m_bCaptureWritten (FALSE)
@@ -1374,6 +1379,24 @@ TShutdownMode CKernel::Run (void)
 			FinishCore0Reset ();
 		}
 
+		// Insert a disk without destroying the running machine. Core 1 is
+		// spinning in SwapDisk(), so the old image can be flushed and the
+		// new one attached while the CPU/VDP state stays intact.
+		if (ClaimCore0DiskSwap ())
+		{
+			FlushDisk ();
+			if (!LoadDisk ())
+			{
+				LogLine ("DISK: image swap failed");
+			}
+			else
+			{
+				LogLine ("DISK: image swapped; ALT+F12 reboots");
+			}
+			DataMemBarrier ();
+			FinishCore0DiskSwap ();
+		}
+
 		if (ClaimCore0Capture ())
 		{
 			CaptureFrameAndVdp ();
@@ -1669,6 +1692,28 @@ boolean CKernel::TakeResetRequest (void)
 {
 	boolean b = m_bResetRequest;
 	m_bResetRequest = FALSE;
+	return b;
+}
+
+// Core 1: pause the frame loop while core 0 flushes the old drive-A image
+// and mounts the newly selected one. The machine itself is not destroyed.
+void CKernel::SwapDisk (void)
+{
+	m_bDiskSwapDone = FALSE;
+	m_bDiskSwapArmed = TRUE;
+	DataMemBarrier ();
+	while (!m_bDiskSwapDone)
+	{
+		DataMemBarrier ();
+	}
+	m_bDiskSwapDone = FALSE;
+}
+
+boolean CKernel::TakeDiskSwapRequest (void)
+{
+	boolean b = m_bDiskSwapRequest;
+	m_bDiskSwapRequest = FALSE;
+	DataMemBarrier ();
 	return b;
 }
 
@@ -2145,8 +2190,10 @@ void CKernel::HandleControlLine (const char *pLine)
 		}
 		SetDiskPath (pArg);
 		SetCurrentCart (CartDiskFile);
-		RequestReset ();
-		CtrlReply ("+OK loading DSK");
+		// Insert without disturbing a running multi-disk game. The user
+		// reboots explicitly with ALT+F12 (or the RESET control command).
+		RequestDiskSwap ();
+		CtrlReply ("+OK disk inserted");
 	}
 	else if (ctrl_streqi (pCmd, "PERF"))
 	{
@@ -3086,6 +3133,18 @@ boolean CKernel::ClaimCore0Reset (void)
 	}
 
 	m_bResetArmed = FALSE;
+	DataMemBarrier ();
+	return TRUE;
+}
+
+boolean CKernel::ClaimCore0DiskSwap (void)
+{
+	if (!m_bDiskSwapArmed)
+	{
+		return FALSE;
+	}
+
+	m_bDiskSwapArmed = FALSE;
 	DataMemBarrier ();
 	return TRUE;
 }

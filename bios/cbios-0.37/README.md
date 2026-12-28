@@ -31,10 +31,11 @@ attaches its WD2793-compatible controller at the National register window
 (`0x7FB8-0x7FBC`). Drive A can mount one raw floppy image; a missing image
 leaves an empty, not-ready drive and C-BIOS returns to Disk BASIC. Sector
 writes are queued and written back through the host filesystem. The MSX1/MSX2
-overlay's **DISK FROM FILE** row browses `.dsk` images, mounts the selection in
-drive A and reboots without a cartridge. Use an 8.3 leaf name for writable
-images (for example `DISK.DSK`); long leaf names are mounted read-only so the
-Circle FAT writer cannot rename them.
+overlay's **DISK FROM FILE** row browses `.dsk` images and inserts the selected
+image in drive A without rebooting, so multi-disk games can continue. Press
+**ALT+F12** to reboot and boot the inserted disk without a cartridge. Use an
+8.3 leaf name for writable images (for example `DISK.DSK`); long leaf names are
+mounted read-only so the Circle FAT writer cannot rename them.
 
 ## Card installation
 

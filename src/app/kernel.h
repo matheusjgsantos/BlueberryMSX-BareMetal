@@ -136,6 +136,17 @@ public:
 	void RequestReset (void)           { m_bResetRequest = TRUE; }
 	boolean TakeResetRequest (void);
 
+	// Insert a disk without rebooting the machine. The core 1 UI performs a
+	// synchronous SwapDisk() handoff; the core 0 control channel sets the
+	// request flag and lets the frame loop perform the same handoff.
+	void SwapDisk (void);
+	void RequestDiskSwap (void)        { m_bDiskSwapRequest = TRUE; }
+	boolean TakeDiskSwapRequest (void);
+	boolean ClaimCore0DiskSwap (void);
+	void FinishCore0DiskSwap (void)    { m_bDiskSwapDone = TRUE; }
+	boolean IsCore0DiskSwapDone (void) const { return m_bDiskSwapDone; }
+	void ClearCore0DiskSwapDone (void) { m_bDiskSwapDone = FALSE; }
+
 	void RequestStep (void)            { m_bStepRequest = TRUE; }
 	boolean TakeStepRequest (void);
 
@@ -421,6 +432,7 @@ private:
 	volatile boolean m_bInStep;
 	volatile boolean m_bResetRequest;
 	volatile boolean m_bStepRequest;
+	volatile boolean m_bDiskSwapRequest;  // core 0 -> core 1, control channel
 	unsigned long long m_nFrames;
 
 	// Task-level counters (diagnostics).
@@ -524,6 +536,8 @@ private:
 	volatile boolean m_bMsxGo;
 	volatile boolean m_bResetArmed;
 	volatile boolean m_bResetDone;
+	volatile boolean m_bDiskSwapArmed;    // core 1 -> core 0
+	volatile boolean m_bDiskSwapDone;     // core 0 -> core 1
 	volatile boolean m_bCaptureArmed;
 	volatile boolean m_bCaptureDone;
 	volatile boolean m_bCaptureWritten;

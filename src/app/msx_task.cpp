@@ -72,6 +72,13 @@ static bool ServiceUiQueue (CKernel *pKernel)
 				{
 					pKernel->LogLine ("UI: media file selected; booting");
 				}
+				else if (r == 3)
+				{
+					// Multi-disk games must keep running. Flush/swap the
+					// image here; ALT+F12 is the explicit reboot.
+					pKernel->SwapDisk ();
+					pKernel->LogLine ("UI: disk inserted; ALT+F12 to reboot");
+				}
 				else if (r == 2)
 				{
 					pKernel->LogLine ("UI: browser entered directory");
@@ -296,6 +303,17 @@ void CMsxTask::Run (void)
 			// DoReset repaints the whole screen, so the menu has to be
 			// painted again even if the selection did not move.
 			nDrawnSel = OVERLAY_NOT_DRAWN;
+			continue;
+		}
+
+		// A DISK command from the core 0 control channel also swaps media
+		// without resetting. The UI browser performs the same handoff
+		// synchronously after BrowserEnter().
+		if (m_pKernel->TakeDiskSwapRequest ())
+		{
+			m_pKernel->SwapDisk ();
+			m_pKernel->LogLine ("UI: disk inserted; ALT+F12 to reboot");
+			bPacingActive = false;
 			continue;
 		}
 

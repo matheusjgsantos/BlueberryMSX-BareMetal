@@ -1067,3 +1067,18 @@ gcc -O1 -Wall -Wextra -Iinclude -Isrc/chips/vdp -Isrc/app \
   `test-images/2026-12-28-cbios-0.37/hardware/`. Track
   formatting, exact rotational timing, two-drive media handling and the
   MSX2+ music/disk split remain open.
+
+- Non-resetting disk insertion (2026-12-28): selecting a `.dsk` from
+  **DISK FROM FILE**, or issuing UART `DISK <path>`, now flushes the old image
+  and attaches the new one through a core-0 handoff while core 1 pauses. It no
+  longer calls `RequestReset()`, so a running multi-disk game keeps its CPU,
+  VDP and RAM state. `CartDiskFile` is still selected for the next explicit
+  **ALT+F12**, which boots the inserted disk without a cartridge. The UART
+  reply is `+OK disk inserted`. The full host suite passes
+  (`/tmp/msx-diskswap-host-suite-20261228T064908Z.log`, `rc=0`). CM4S hardware
+  on the final images proved frames continue across MSX1/MSX2 UART and overlay
+  insertion; ALT+F12 then booted WRTEST at `C065`/`C210=57`. A swap from WRTEST
+  to `DISK.DSK` kept running (`pc=C065`, frames 362 -> 1239), ALT+F12 booted
+  the new disk at `C029`/`C200=44`, and SD readback verified the old WRTEST
+  pattern stayed in its own file while DISK sector 2 stayed zeroed. Evidence:
+  `test-images/2026-12-28-cbios-0.37/hardware/disk-swap-no-reboot.txt`.

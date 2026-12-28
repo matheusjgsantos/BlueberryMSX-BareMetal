@@ -1,0 +1,40 @@
+CM4S non-resetting disk-swap hardware evidence (2026-12-28)
+Image: msx-pi4-cm4s-dwc2.img, 641888 bytes
+SHA-256: cc07c96510924ee0a03959f7a437b63b8ff0e3d398ed9ea1e5069979e089772d
+
+MSX2 UART insertion (machine booted with no disk.drivea):
+  before: +STATUS frames=304 paused=0 menu=0 machine=1 cart=SLOTS (MSXBUS) pc=113C
+  command: DISK DISKS/WRTEST.DSK
+  reply:   +OK disk inserted
+  after:  +STATUS frames=963 paused=0 menu=0 machine=1 cart=DISK FROM FILE pc=113D
+  UI f12: +STATUS frames=362 paused=0 menu=0 machine=1 cart=DISK FROM FILE pc=C065
+          +PEEK C210=57
+  Conclusion: insertion did not reset frames or PC; ALT+F12 booted the inserted disk.
+
+MSX2 overlay insertion:
+  F11 -> DISK FROM FILE -> DISKS/ -> WRTEST.DSK.
+  The browser closed with frames advancing (97 -> 469) and no reset.
+  ALT+F12 then reached pc=C065 with C210=57.
+
+MSX2 multi-disk swap and writeback:
+  while WRTEST.DSK was running (frames=362, pc=C065):
+    command: DISK DISKS/DISK.DSK
+    reply:   +OK disk inserted
+    after:  +STATUS frames=1239 paused=0 menu=0 machine=1 cart=DISK FROM FILE pc=C065
+    ALT+F12: +STATUS frames=425 ... pc=C029; PEEK C200=44
+  SD readback after the swap:
+    WRTEST.DSK offset 512: exact 00..FF x2 pattern (True)
+    DISK.DSK   offset 512: 512 zero bytes (True)
+  Conclusion: the old image was flushed to its own active path, the new image
+  was attached without a reset, and the explicit ALT+F12 booted the new image.
+
+MSX1 UART insertion (machine=msx1, no disk.drivea):
+  before: +STATUS frames=281 paused=0 menu=0 machine=0 cart=SLOTS (MSXBUS) pc=1087
+  command: DISK DISKS/WRTEST.DSK
+  reply:   +OK disk inserted
+  after:  +STATUS frames=554 paused=0 menu=0 machine=0 cart=DISK FROM FILE pc=1087
+  UI f12: +STATUS frames=436 paused=0 menu=0 machine=0 cart=DISK FROM FILE pc=C065
+          +PEEK C210=57
+  Conclusion: MSX1 insertion also preserves the running machine until ALT+F12.
+
+Host regression suite: /tmp/msx-diskswap-host-suite-20261228T064908Z.log, rc=0.
