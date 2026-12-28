@@ -26,6 +26,7 @@ static const char *s_apCartNames[OVERLAY_CART_COUNT] = {
 	"MSX DIAG",
 	"SLOTS (MSXBUS)",
 	"ROM FROM FILE",
+	"DISK FROM FILE",
 };
 
 static char s_sMachineRow[48];
@@ -51,7 +52,7 @@ static const char *MenuRowLabel (int nRow, const char *const *apMachineLabels,
 	return pAudioLabel;
 }
 
-static const char *s_apTitle = "SELECT MSX ROM";
+static const char *s_apTitle = "SELECT MSX MEDIA";
 static const char *s_apHint = "UP/DOWN SELECT   ENTER BOOT/SET   ESC CLOSE";
 
 static void *s_pBuffer = 0;
@@ -334,7 +335,7 @@ void Overlay_Draw (int nSelected, const char *pAudioLabel)
 }
 
 void Overlay_DrawBrowser (const char *pDir, const char *const *apItems,
-			  int nCount, int nSel, int nScroll)
+			  int nCount, int nSel, int nScroll, int bDisk)
 {
 	if (!Overlay_IsReady ())
 	{
@@ -379,10 +380,10 @@ void Overlay_DrawBrowser (const char *pDir, const char *const *apItems,
 		nScroll = nCount - nRows;
 	}
 
-	static const char *apTitle = "LOAD ROM FROM SD";
+	const char *pTitle = bDisk ? "LOAD DSK FROM SD" : "LOAD ROM FROM SD";
 	static const char *apHint = "UP/DOWN MOVE  ENTER SELECT  ESC BACK";
 
-	int nTitleW = TextWidth (apTitle, nScale);
+	int nTitleW = TextWidth (pTitle, nScale);
 	int nDirW = TextWidth (pDir, nScale);
 	int nHintW = TextWidth (apHint, nScale);
 
@@ -430,7 +431,7 @@ void Overlay_DrawBrowser (const char *pDir, const char *const *apItems,
 	}
 
 	int nY = nBoxY + 3 * nCell;
-	DrawText (nBoxX + (nBoxW - nTitleW) / 2, nY, apTitle,
+	DrawText (nBoxX + (nBoxW - nTitleW) / 2, nY, pTitle,
 		  OV_TEXT, OV_BACKDROP, nScale);
 	nY += nCell;
 

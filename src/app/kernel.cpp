@@ -218,6 +218,7 @@ boolean CKernel::LoadDisk (void)
 		return TRUE;
 	}
 
+	m_sActiveDiskPath[0] = '\0';
 	unsigned char *pImage = 0;
 	unsigned nSize = 0;
 	if (m_bFsMounted && m_Config.sDiskA[0] != '\0')
@@ -284,6 +285,12 @@ boolean CKernel::LoadDisk (void)
 		return FALSE;
 	}
 	free (pImage);
+	if (nSize != 0)
+	{
+		strncpy (m_sActiveDiskPath, m_Config.sDiskA,
+			 sizeof (m_sActiveDiskPath) - 1);
+		m_sActiveDiskPath[sizeof (m_sActiveDiskPath) - 1] = '\0';
+	}
 
 	if (nSize != 0)
 	{
@@ -305,7 +312,7 @@ boolean CKernel::LoadDisk (void)
 void CKernel::FlushDisk (void)
 {
 	if (m_pMachine == 0 || !m_bFsMounted || !m_Config.bDiskWrite ||
-	    m_Config.sDiskA[0] == '\0')
+	    m_sActiveDiskPath[0] == '\0')
 	{
 		return;
 	}
@@ -323,7 +330,7 @@ void CKernel::FlushDisk (void)
 		return;
 	}
 
-	unsigned hFile = m_FileSystem.FileCreate (m_Config.sDiskA);
+	unsigned hFile = m_FileSystem.FileCreate (m_sActiveDiskPath);
 	if (hFile == 0)
 	{
 		msx_disk_unlock_image (m_pMachine, 0);
@@ -350,7 +357,7 @@ void CKernel::FlushDisk (void)
 		m_FileSystem.Synchronize ();
 		char sBuf[96];
 		snprintf (sBuf, sizeof sBuf, "DISK: wrote %u bytes back to %s",
-			 nWritten, m_Config.sDiskA);
+			 nWritten, m_sActiveDiskPath);
 		LogLine (sBuf);
 	}
 	else
@@ -547,6 +554,17 @@ void CKernel::SetRomPath (const char *pPath)
 	m_sRomPath[sizeof (m_sRomPath) - 1] = '\0';
 }
 
+void CKernel::SetDiskPath (const char *pPath)
+{
+	if (pPath == 0)
+	{
+		m_Config.sDiskA[0] = '\0';
+		return;
+	}
+	strncpy (m_Config.sDiskA, pPath, sizeof (m_Config.sDiskA) - 1);
+	m_Config.sDiskA[sizeof (m_Config.sDiskA) - 1] = '\0';
+}
+
 const char *CKernel::GetCartMapperName (void) const
 {
 	switch (m_Config.nCartMapper)
@@ -567,10 +585,23 @@ const char *CKernel::GetCartMapperName (void) const
 	}
 }
 
-// List a directory on the data partition for the file browser. Directories
-// are always included (with a trailing '/'); files are filtered to the usual
-// MSX ROM extensions. Returns the number of entries (capped at nMax).
-int CKernel::ListRomDirectory (const char *pDir, char (*pNames)[MSX_ROM_PATH_MAX], int nMax)
+int CKernel::ListRomDirectory (const char *pDir,
+			       char (*pNames)[MSX_ROM_PATH_MAX], int nMax)
+{
+	return ListMediaDirectory (pDir, pNames, nMax, 0);
+}
+
+int CKernel::ListDiskDirectory (const char *pDir,
+				char (*pNames)[MSX_ROM_PATH_MAX], int nMax)
+{
+	return ListMediaDirectory (pDir, pNames, nMax, 1);
+}
+
+// List a directory for the file browser. Directories are always included
+// (with a trailing '/'); the leaf filter depends on the browser mode.
+int CKernel::ListMediaDirectory (const char *pDir,
+				 char (*pNames)[MSX_ROM_PATH_MAX], int nMax,
+				 int bDisk)
 {
 	if (!m_bFsMounted || pNames == 0 || nMax <= 0)
 	{
@@ -596,18 +627,25 @@ int CKernel::ListRomDirectory (const char *pDir, char (*pNames)[MSX_ROM_PATH_MAX
 
 		if (!bDir)
 		{
-			// Filter to ROM-like files (case-insensitive).
+			// Filter to the selected media type (case-insensitive).
 			const char *pExt = strrchr (sName, '.');
 			if (pExt == 0 || pExt[1] == '\0')
 			{
 				continue;
 			}
 			pExt++;
-			if (   strcasecmp (pExt, "rom") != 0
-			    && strcasecmp (pExt, "bin") != 0
-			    && strcasecmp (pExt, "mx1") != 0
-			    && strcasecmp (pExt, "mx2") != 0
-			    && strcasecmp (pExt, "col") != 0)
+			if (bDisk)
+			{
+				if (strcasecmp (pExt, "dsk") != 0)
+				{
+					continue;
+				}
+			}
+			else if (   strcasecmp (pExt, "rom") != 0
+				 && strcasecmp (pExt, "bin") != 0
+				 && strcasecmp (pExt, "mx1") != 0
+				 && strcasecmp (pExt, "mx2") != 0
+				 && strcasecmp (pExt, "col") != 0)
 			{
 				continue;
 			}
@@ -653,6 +691,7 @@ void CKernel::BrowserSetDir (const char *pDir)
 	m_sBrowserReqDir[sizeof (m_sBrowserReqDir) - 1] = '\0';
 	m_bBrowserReqDone = FALSE;
 	m_nBrowserReq = 1;
+	DataMemBarrier ();
 	while (!m_bBrowserReqDone)
 	{
 		// spin: core 0 lists the directory (short)
@@ -662,6 +701,14 @@ void CKernel::BrowserSetDir (const char *pDir)
 // Core 1: open the browser on the remembered directory (root first time).
 void CKernel::BrowserOpen (void)
 {
+	m_nBrowserMode = 0;
+	BrowserSetDir (m_sBrowserDir);
+	m_bBrowserOpen = TRUE;
+}
+
+void CKernel::BrowserOpenDisk (void)
+{
+	m_nBrowserMode = 1;
 	BrowserSetDir (m_sBrowserDir);
 	m_bBrowserOpen = TRUE;
 }
@@ -703,9 +750,13 @@ boolean CKernel::ClaimBrowserList (void)
 	}
 
 	int nBase = m_nBrowserCount;
-	int n = ListRomDirectory (m_sBrowserDir,
-				  &m_aBrowserNames[nBase],
-				  MSX_BROWSE_MAX - nBase);
+	int n = m_nBrowserMode == 1
+		? ListDiskDirectory (m_sBrowserDir,
+				    &m_aBrowserNames[nBase],
+				    MSX_BROWSE_MAX - nBase)
+		: ListRomDirectory (m_sBrowserDir,
+				   &m_aBrowserNames[nBase],
+				   MSX_BROWSE_MAX - nBase);
 	if (n > 0)
 	{
 		m_nBrowserCount += n;
@@ -797,9 +848,18 @@ int CKernel::BrowserEnter (void)
 		return 2;
 	}
 
-	// A file: select it and boot.
-	SetRomPath (sClean);
-	SetCurrentCart (CartRomFile);
+	// A file: select it and boot. Disk mode mounts the image in drive A and
+	// uses the pseudo-cart entry that leaves the cartridge slots empty.
+	if (m_nBrowserMode == 1)
+	{
+		SetDiskPath (sClean);
+		SetCurrentCart (CartDiskFile);
+	}
+	else
+	{
+		SetRomPath (sClean);
+		SetCurrentCart (CartRomFile);
+	}
 	m_bBrowserOpen = FALSE;
 	m_bOverlayOpen = FALSE;
 	RequestReset ();
@@ -853,6 +913,7 @@ CKernel::CKernel (void):
 	, m_nCurrentCart (CartSlots)
 	, m_nResolvedMapper (MSX_MAPPER_NONE)
 	, m_bBrowserOpen (FALSE)
+	, m_nBrowserMode (0)
 	, m_nBrowserSel (0)
 	, m_nBrowserCount (0)
 	, m_nBrowserReq (0)
@@ -887,6 +948,7 @@ CKernel::CKernel (void):
 #endif
 
 	m_sRomPath[0] = '\0';
+	m_sActiveDiskPath[0] = '\0';
 	m_sBrowserDir[0] = '\0';
 	m_sBrowserReqDir[0] = '\0';
 
@@ -1209,6 +1271,15 @@ TShutdownMode CKernel::Run (void)
 		{
 			LogLine ("ROM: load failed; booting without a cartridge");
 		}
+	}
+	else if (m_nCurrentCart == CartDiskFile)
+	{
+		// Disk boot: no cartridge in the emulated slots, drive A holds the
+		// selected image. Log the path so the serial log shows the media.
+		char sBuf[192];
+		snprintf (sBuf, sizeof sBuf, "DISK: booting drive A from %s",
+			 m_Config.sDiskA[0] != '\0' ? m_Config.sDiskA : "(none)");
+		LogLine (sBuf);
 	}
 	else if (m_nCurrentCart == CartSlots)
 	{
@@ -1655,6 +1726,11 @@ void CKernel::DoReset (void)
 			LogLine ("ROM: load failed; booting without a cartridge");
 		}
 	}
+	else if (m_nCurrentCart == CartDiskFile)
+	{
+		// Disk boot: leave cartridge slots empty and boot from drive A.
+		LogLine ("DISK: booting from selected image");
+	}
 	else if (m_nCurrentCart == CartSlots)
 	{
 		// msxbus off: leave the slot empty rather than loading the embedded
@@ -2053,6 +2129,23 @@ void CKernel::HandleControlLine (const char *pLine)
 		RequestReset ();
 		CtrlReply ("+OK loading ROM");
 	}
+	else if (ctrl_streqi (pCmd, "DISK"))
+	{
+		if (pArg == 0 || pArg[0] == '\0')
+		{
+			CtrlReply ("-ERR DISK <data-partition path>");
+			return;
+		}
+		if (m_Config.nMachine != 1)
+		{
+			CtrlReply ("-ERR DISK requires MSX2");
+			return;
+		}
+		SetDiskPath (pArg);
+		SetCurrentCart (CartDiskFile);
+		RequestReset ();
+		CtrlReply ("+OK loading DSK");
+	}
 	else if (ctrl_streqi (pCmd, "PERF"))
 	{
 		char sBuf[160];
@@ -2176,7 +2269,7 @@ void CKernel::HandleControlLine (const char *pLine)
 	}
 	else if (ctrl_streqi (pCmd, "HELP"))
 	{
-		CtrlReply ("+PING STATUS VDP PERF VIDEO PEEK KEY HOLD RELEASE TYPE ROM UI SHOT MENU RESET PAUSE RESUME REBOOT HELP");
+		CtrlReply ("+PING STATUS VDP PERF VIDEO PEEK KEY HOLD RELEASE TYPE ROM DISK UI SHOT MENU RESET PAUSE RESUME REBOOT HELP");
 	}
 	else
 	{

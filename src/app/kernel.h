@@ -56,12 +56,14 @@ enum TShutdownMode
 #define MSX_FB_WIDTH	800
 #define MSX_FB_HEIGHT	480
 
-// Cartridges the overlay menu can boot.
+// Boot media the overlay menu can select. A disk selection is a pseudo-cart:
+// it mounts the chosen image in drive A and boots with no cartridge.
 enum TCartId
 {
 	CartMsxDiag = 0,	// MSX Diagnostics ("AB" 32K cartridge)
 	CartSlots = 1,		// live msxbus: the physical RPMC cartridges
 	CartRomFile = 2,	// ROM loaded from SD file
+	CartDiskFile = 3,	// DSK image mounted in drive A, no cartridge
 	TCartIdCount
 };
 
@@ -194,6 +196,10 @@ public:
 	#define MSX_ROM_PATH_MAX 260
 	void SetRomPath (const char *pPath);
 	const char *GetRomPath (void) const { return m_sRomPath; }
+	// Runtime disk-image path used by LoadDisk(). This is intentionally not
+	// written back to msx.ini, matching ROM FROM FILE semantics.
+	void SetDiskPath (const char *pPath);
+	const char *GetDiskPath (void) const { return m_Config.sDiskA; }
 
 	// Choose a mapper for the ROM-from-file cartridge and persist it to
 	// msx.ini (MsxMapper enum in msxconfig.h). Applied on next load.
@@ -206,6 +212,7 @@ public:
 	// Names are full paths, sorted; directories end with '/'.
 	#define MSX_BROWSE_MAX 128
 	int ListRomDirectory (const char *pDir, char (*pNames)[MSX_ROM_PATH_MAX], int nMax);
+	int ListDiskDirectory (const char *pDir, char (*pNames)[MSX_ROM_PATH_MAX], int nMax);
 
 	// Load m_sRomPath into machine slot 1 subslot 0 (mapper from config).
 	boolean LoadCartRomFile (MSX_Machine *machine);
@@ -240,8 +247,10 @@ public:
 	// requests a listing and spins on the completion flag (same handshake
 	// shape as ArmCore0Reset). Navigation itself is pure memory.
 	boolean IsBrowserOpen (void) const   { return m_bBrowserOpen; }
+	int GetBrowserMode (void) const      { return m_nBrowserMode; }
 	void BrowserClose (void)             { m_bBrowserOpen = FALSE; }
-	void BrowserOpen (void);		// list the current/root dir and open
+	void BrowserOpen (void);		// list the current/root dir and open for ROMs
+	void BrowserOpenDisk (void);	// open the same browser filtered to .dsk
 	void BrowserSetDir (const char *pDir);	// core 1: list dir (blocking)
 	int  BrowserGetCount (void) const    { return m_nBrowserCount; }
 	int  BrowserGetSelection (void) const{ return m_nBrowserSel; }
@@ -417,6 +426,11 @@ private:
 	// Task-level counters (diagnostics).
 	volatile boolean m_bSerialEnabled;
 
+	// Shared ROM/DSK directory listing (bDisk selects the extension filter).
+	int ListMediaDirectory (const char *pDir,
+				char (*pNames)[MSX_ROM_PATH_MAX], int nMax,
+				int bDisk);
+
 	// msx.ini settings and the log-mode plumbing they drive.
 	MSXConfig m_Config;
 	volatile boolean m_bFileLog;		// log=file|net: keep a FAT copy
@@ -437,9 +451,16 @@ private:
 	int m_nCurrentCart;
 	int m_nResolvedMapper;		// mapper actually used for the loaded ROM
 	char m_sRomPath[MSX_ROM_PATH_MAX];
+	// Path of the image actually mounted in drive A. Kept separate from the
+	// configured/pending m_Config.sDiskA so a browser selection cannot make
+	// FlushDisk() write the old image over the newly selected file.
+	char m_sActiveDiskPath[MSX_ROM_PATH_MAX];
 
 	// File browser state (see the API above).
 	volatile boolean m_bBrowserOpen;
+	// 0 = ROM browser, 1 = disk browser; selects the extension filter and the
+	// action taken when a file is chosen.
+	int m_nBrowserMode;
 	int m_nBrowserSel;
 	int m_nBrowserCount;
 	char m_sBrowserDir[MSX_ROM_PATH_MAX];

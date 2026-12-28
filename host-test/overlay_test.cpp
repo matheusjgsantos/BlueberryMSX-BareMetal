@@ -242,9 +242,11 @@ int main (void)
 	// ---- Cart names ------------------------------------------------------
 	check ("cart 0 is MSX DIAG", strcmp (Overlay_CartName (0), "MSX DIAG") == 0);
 	check ("cart 1 is SLOTS (MSXBUS)", strcmp (Overlay_CartName (1), "SLOTS (MSXBUS)") == 0);
+	check ("cart 2 is ROM FROM FILE", strcmp (Overlay_CartName (2), "ROM FROM FILE") == 0);
+	check ("cart 3 is DISK FROM FILE", strcmp (Overlay_CartName (3), "DISK FROM FILE") == 0);
 	check ("cart name is safe out of range", Overlay_CartName (-1)[0] == '\0');
 	check ("cart name is safe past the end", Overlay_CartName (77)[0] == '\0');
-	check ("cart count matches the label table", OVERLAY_CART_COUNT == 3);
+	check ("cart count matches the label table", OVERLAY_CART_COUNT == 4);
 
 	// ---- RGB565 target ----------------------------------------------------
 	memset (s_Fb16, 0, sizeof(s_Fb16));

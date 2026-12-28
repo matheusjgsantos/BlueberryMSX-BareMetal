@@ -19,3 +19,11 @@ Long-name protection check:
 - PEEK C210=00 (write-test marker not written).
 - BOOT.LOG line:
   DISK: long image name; mounting read-only (use an 8.3 leaf name for writeback)
+
+Disk-switch check:
+- Booted WRTEST.DSK via the overlay and confirmed sector 2 was written.
+- Switched with UART "DISK DISKS/DISK.DSK"; new image booted at C029 with
+  DISK-BOOT-OK at C200.
+- Readback after the switch: DISKS/WRTEST.DSK still had the exact 00..FF x2
+  pattern at offset 512; DISKS/DISK.DSK sector 2 remained all zeroes.
+  The old image was flushed to its own active path, not the new selection.

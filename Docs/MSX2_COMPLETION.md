@@ -1046,15 +1046,21 @@ gcc -O1 -Wall -Wextra -Iinclude -Isrc/chips/vdp -Isrc/app \
   and no-media fallback) and the full documented suite pass; the disk tests
   also pass under ASan/UBSan. An external local `MSX-DOS.dsk` reaches the
   `MSX-DOS version 1.05` / `A>` prompt in the host integration probe.
-  Images in `test-images/2026-12-28-cbios-0.37/`: Pi 3 610,152 B
-  (`_end=0x001b43b0`), Pi 4 xHCI 658,408 B (`_end=0x001c00b8`), CM4S DWC2
-  640,352 B (`_end=0x001bba38`). CM4S hardware verification on 2026-12-28:
+  Images in `test-images/2026-12-28-cbios-0.37/`: Pi 3 611,304 B
+  (`_end=0x001b4830`), Pi 4 xHCI 659,560 B (`_end=0x001c0538`), CM4S DWC2
+  641,568 B (`_end=0x001bbef8`). CM4S hardware verification on 2026-12-28:
   no-media BASIC reached `C-BIOS BASIC version 2.0` / `Disk BASIC version
   1.0` / `Ok`; `ROM SPMANBOW.ROM` ran cartridge code at `pc=47F7`;
   `DISK.DSK` booted at `C029` with `DISK-BOOT-OK` at C200; `WRTEST.DSK`
   reached `C065`/`C210=57`, and readback showed the exact `00..FF` x2
   pattern at offset 512 with the 8.3 name preserved. A 9-character leaf
   (`LONGDISK1.DSK`) logged the read-only warning and did not write the
-  marker. Evidence: `test-images/2026-12-28-cbios-0.37/hardware/`. Track
+  marker. The MSX2 overlay also gained **DISK FROM FILE**: F11 -> disk row
+  opens a DSK-only browser (`LOAD DSK FROM SD`), and selecting
+  `DISKS/WRTEST.DSK` booted it (`cart=DISK FROM FILE`, `pc=C065`,
+  `C210=57`). A subsequent `DISK DISKS/DISK.DSK` booted the new image while
+  readback proved the old WRTEST image was written to its own active path,
+  not over the new selection. Evidence:
+  `test-images/2026-12-28-cbios-0.37/hardware/`. Track
   formatting, exact rotational timing, two-drive media handling and the
   MSX2+ music/disk split remain open.

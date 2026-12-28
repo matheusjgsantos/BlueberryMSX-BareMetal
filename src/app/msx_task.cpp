@@ -70,7 +70,7 @@ static bool ServiceUiQueue (CKernel *pKernel)
 				int r = pKernel->BrowserEnter ();
 				if (r == 1)
 				{
-					pKernel->LogLine ("UI: ROM file selected; booting");
+					pKernel->LogLine ("UI: media file selected; booting");
 				}
 				else if (r == 2)
 				{
@@ -189,6 +189,21 @@ static bool ServiceUiQueue (CKernel *pKernel)
 					// selection boots it via RequestReset.
 					pKernel->BrowserOpen ();
 					pKernel->LogLine ("UI: file browser opened");
+					bChanged = TRUE;
+					break;
+				}
+				if (nCart == CartDiskFile)
+				{
+					// Disk images are an MSX2 media path. Keep the current
+					// cartridge selection until a DSK is actually chosen.
+					if (pKernel->GetMachineType () != 1)
+					{
+						pKernel->LogLine ("UI: disk images require the MSX2 profile");
+						bChanged = TRUE;
+						break;
+					}
+					pKernel->BrowserOpenDisk ();
+					pKernel->LogLine ("UI: disk browser opened");
 					bChanged = TRUE;
 					break;
 				}
@@ -313,7 +328,8 @@ void CMsxTask::Run (void)
 					{
 						apDisp[i] = m_pKernel->BrowserGetDisplay (i);
 					}
-					Overlay_DrawBrowser (pDir, apDisp, n, nBsel, 0);
+					Overlay_DrawBrowser (pDir, apDisp, n, nBsel, 0,
+						    m_pKernel->GetBrowserMode ());
 				}
 				msx_spin_us (OVERLAY_REDRAW_MS * 1000);
 				continue;

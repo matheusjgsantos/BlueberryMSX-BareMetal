@@ -8,7 +8,7 @@ partition.
 
 Features include ASCII8, Konami, and Konami-SCC MegaROM emulation; physical
 cartridges through the RPMC/MSX bus; bank-aware cartridge dumps; a USB-keyboard
-controlled SD ROM browser; PSG audio; and time-driven 60 Hz CPU pacing.
+controlled SD ROM/disk browser; PSG audio; and time-driven 60 Hz CPU pacing.
 
 ## SD card setup
 
@@ -302,8 +302,11 @@ falls back to MSX1. See `Docs/MSX2_COMPLETION.md` for the remaining gates and
 `bios/cbios-0.37/README.md` for the C-BIOS payload layout.
 
 Use the overlay menu to open **ROM FROM FILE** and load `.rom`, `.bin`, `.mx1`,
-`.mx2`, or `.col` files from the data partition. USB keyboard F11 opens the
-overlay; use arrows and Enter to navigate.
+`.mx2`, or `.col` files from the data partition. On the MSX2 profile,
+**DISK FROM FILE** opens the same browser filtered to `.dsk` images; selecting
+one mounts it in drive A and reboots for a no-cartridge disk boot. USB keyboard
+F11 opens the overlay; use arrows and Enter to navigate. The UART `ROM <path>`
+and `DISK <path>` commands provide the same boot selections remotely.
 
 ## Release notes
 

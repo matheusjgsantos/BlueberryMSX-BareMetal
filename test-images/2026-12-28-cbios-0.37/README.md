@@ -14,9 +14,9 @@ matrix runs remain pending. `release/v1.0/` is unchanged.
 
 Build results:
 
-- Pi 3: 610,152 bytes, `_end=0x001b43b0`.
-- Pi 4 xHCI: 658,408 bytes, `_end=0x001c00b8`.
-- CM4S DWC2: 640,352 bytes, `_end=0x001bba38`.
+- Pi 3: 611,304 bytes, `_end=0x001b4830`.
+- Pi 4 xHCI: 659,560 bytes, `_end=0x001c0538`.
+- CM4S DWC2: 641,568 bytes, `_end=0x001bbef8`.
 - All are below Circle's `0x208000` kernel limit. The only compiler warnings
   were the existing `ARM_ALLOW_MULTI_CORE` redefinitions.
 
@@ -76,7 +76,9 @@ checked with the procedure below:
    known pattern to sector 2 and stores `W` at `C210`; after writeback the
    image must contain that pattern at offset 512. Use 8.3 leaf names for
    writable images; long names are mounted read-only because Circle's FAT
-   writer would otherwise rename them.
+   writer would otherwise rename them. The overlay's **DISK FROM FILE** row
+   (MSX2 only) opens the same browser filtered to `.dsk` files, and the UART
+   `DISK <path>` command selects the same media.
 6. Record board, image SHA-256, UART log, capture and result here.
 
 This bundle also includes the National WD2793 disk controller and raw-image

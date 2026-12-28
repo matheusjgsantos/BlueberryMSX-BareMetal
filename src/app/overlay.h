@@ -13,7 +13,7 @@
 #include <circle/types.h>
 
 // Number of entries in the menu; must match the cartridge list in kernel.cpp.
-#define OVERLAY_CART_COUNT 3
+#define OVERLAY_CART_COUNT 4
 #define OVERLAY_MACHINE_OPTIONS 3
 #define OVERLAY_MACHINE_ROW 0
 #define OVERLAY_CART_ROW_FIRST (OVERLAY_MACHINE_ROW + OVERLAY_MACHINE_OPTIONS)
@@ -51,6 +51,6 @@ const char *Overlay_CartName (int nIndex);
 // ready.
 #define OVERLAY_BROWSER_ROWS 10
 void Overlay_DrawBrowser (const char *pDir, const char *const *apItems,
-			  int nCount, int nSel, int nScroll);
+			  int nCount, int nSel, int nScroll, int bDisk);
 
 #endif
