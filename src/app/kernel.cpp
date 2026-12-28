@@ -188,6 +188,26 @@ boolean CKernel::LoadBios (void)
 	return TRUE;
 }
 
+// Circle's FAT writer creates 8.3 directory entries. A long leaf name is
+// still readable, but writing it back would rename it, so such images are
+// mounted read-only instead. Directory components may keep their long names.
+static boolean DiskLeafIs83 (const char *pPath)
+{
+	const char *pLeaf = strrchr (pPath, '/');
+	pLeaf = pLeaf != 0 ? pLeaf + 1 : pPath;
+	const char *pDot = strrchr (pLeaf, '.');
+	if (pDot == 0)
+	{
+		size_t n = strlen (pLeaf);
+		return n > 0 && n <= 8;
+	}
+	if (pDot == pLeaf || pDot[1] == '\0' || strchr (pLeaf, '.') != pDot)
+	{
+		return FALSE;
+	}
+	return (size_t) (pDot - pLeaf) <= 8 && strlen (pDot + 1) <= 3;
+}
+
 // Attach the National/WD2793 disk interface to the C-BIOS disk-ROM subslot.
 // With no configured media the controller still responds, reporting an empty
 // drive; this keeps C-BIOS from waiting forever on a floating register window.
@@ -250,9 +270,14 @@ boolean CKernel::LoadDisk (void)
 
 	// MSX2's C-BIOS disk ROM lives in slot 3-1. MSX2+ would use 3-3 with
 	// music in 3-1, but that machine profile remains gated.
+	boolean bWritable = m_Config.bDiskWrite;
+	if (bWritable && nSize != 0 && !DiskLeafIs83 (m_Config.sDiskA))
+	{
+		LogLine ("DISK: long image name; mounting read-only (use an 8.3 leaf name for writeback)");
+		bWritable = FALSE;
+	}
 	int nSubSlot = 1;
-	if (!msx_disk_attach (m_pMachine, 3, nSubSlot, pImage, nSize,
-			      m_Config.bDiskWrite))
+	if (!msx_disk_attach (m_pMachine, 3, nSubSlot, pImage, nSize, bWritable))
 	{
 		free (pImage);
 		LogLine ("DISK: failed to attach WD2793");
@@ -264,7 +289,7 @@ boolean CKernel::LoadDisk (void)
 	{
 		char sBuf[160];
 		snprintf (sBuf, sizeof sBuf, "DISK: drive A = %s (%u bytes, %s)",
-			 m_Config.sDiskA, nSize, m_Config.bDiskWrite ? "writable" : "read-only");
+			 m_Config.sDiskA, nSize, bWritable ? "writable" : "read-only");
 		LogLine (sBuf);
 	}
 	else

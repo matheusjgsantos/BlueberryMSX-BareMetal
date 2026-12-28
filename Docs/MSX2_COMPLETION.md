@@ -382,15 +382,17 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       BASIC, and dirty images are written back through core 0. Host coverage
       includes CHS sector reads/writes, write-protect, RNF, a generated
       C-BIOS boot disk and the no-media fallback (`run_disk_fdc_test.sh`,
-      `run_cbios_disk_boot_test.sh`). Track formatting, two-drive media
+      `run_cbios_disk_boot_test.sh`), plus CM4S disk boot and exact sector
+      writeback. Track formatting, two-drive media
       management, exact rotational/DRQ timing and the MSX2+ 3-1 music / 3-3
       disk layout remain open, so the whole-disk gate is not complete.
 - [ ] BIOS/BASIC boot and applicable firmware expectations explicitly tested.
       C-BIOS 0.37 clean-room BASIC reaches its MSX1, MSX2 and MSX2+ ROM-set
       prompts in `host-test/cbios_basic_boot_test.c` (run with
       `run_cbios_basic_boot_test.sh`). The MSX2+ check runs on the MSX2 core
-      profile; it is not MSX2+ machine qualification. On-device BASIC/cartridge
-      boot and the applicable firmware expectations remain hardware-pending.
+      profile; it is not MSX2+ machine qualification. CM4S hardware verified
+      the MSX2 BASIC prompt and cartridge boot on 2026-12-28; MSX1 hardware
+      boot and the remaining board-family matrix stay open.
 - [x] Physical slot, mapper, keyboard, joystick and PSG regressions remain
       intact. Host regressions pass: `mapper_policy_test` (ASCII8/16,
       Konami, Konami-SCC, non-power-of-two bank counts and guess),
@@ -1036,15 +1038,23 @@ gcc -O1 -Wall -Wextra -Iinclude -Isrc/chips/vdp -Isrc/app \
   polled 512-byte sector reads/writes, read-address IDs, write-protect,
   not-ready and RNF. Drive A uses `disk.drivea`; `disk.write=off` protects the
   image; dirty writeback is serialized through a core-0 handoff. Empty drives
-  report not-ready and return to Disk BASIC. Host checks:
+  report not-ready and return to Disk BASIC. Writable images use 8.3 leaf
+  names; long names mount read-only because Circle's FAT writer would rename
+  them. Host checks:
   `run_cbios_basic_boot_test.sh` (MSX1/MSX2/MSX2+ ROM-set BASIC prompts),
   `run_disk_fdc_test.sh`, `run_cbios_disk_boot_test.sh` (generated boot disk
   and no-media fallback) and the full documented suite pass; the disk tests
   also pass under ASan/UBSan. An external local `MSX-DOS.dsk` reaches the
   `MSX-DOS version 1.05` / `A>` prompt in the host integration probe.
-  Images in `test-images/2026-12-28-cbios-0.37/`: Pi 3 609,960 B
-  (`_end=0x001b40f0`), Pi 4 xHCI 658,216 B (`_end=0x001bfff8`), CM4S DWC2
-  640,160 B (`_end=0x001bb978`). **Hardware verification pending**: C-BIOS
-  BASIC, cartridge boot and `DISK_BOOT.DSK` still need to run on the board;
-  track formatting, exact rotational timing, two-drive media handling and the
+  Images in `test-images/2026-12-28-cbios-0.37/`: Pi 3 610,152 B
+  (`_end=0x001b43b0`), Pi 4 xHCI 658,408 B (`_end=0x001c00b8`), CM4S DWC2
+  640,352 B (`_end=0x001bba38`). CM4S hardware verification on 2026-12-28:
+  no-media BASIC reached `C-BIOS BASIC version 2.0` / `Disk BASIC version
+  1.0` / `Ok`; `ROM SPMANBOW.ROM` ran cartridge code at `pc=47F7`;
+  `DISK.DSK` booted at `C029` with `DISK-BOOT-OK` at C200; `WRTEST.DSK`
+  reached `C065`/`C210=57`, and readback showed the exact `00..FF` x2
+  pattern at offset 512 with the 8.3 name preserved. A 9-character leaf
+  (`LONGDISK1.DSK`) logged the read-only warning and did not write the
+  marker. Evidence: `test-images/2026-12-28-cbios-0.37/hardware/`. Track
+  formatting, exact rotational timing, two-drive media handling and the
   MSX2+ music/disk split remain open.

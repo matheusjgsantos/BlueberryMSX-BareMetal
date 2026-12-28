@@ -100,17 +100,23 @@ background pixels (rows 192-211 are border/blank).
 
 ## Disk image
 
-`make_disk_test_image.py` writes a 720 KiB raw MSX floppy (`DISK_BOOT.DSK`)
+`make_disk_test_image.py` writes a 720 KiB raw MSX floppy (`DISK.DSK`)
 with a boot sector that C-BIOS enters at `C01E`. The sector copies the marker
 `DISK-BOOT-OK` to `C200` and loops at `C029`, making it suitable for both the
 host disk-boot test and a hardware UART/PEEK check:
 
 ```sh
-python3 tools/hwlab/test-rom/make_disk_test_image.py DISK_BOOT.DSK
+python3 tools/hwlab/test-rom/make_disk_test_image.py DISK.DSK
 # In msx.ini on the data partition:
-#   disk.drivea=DISK_BOOT.DSK
+#   disk.drivea=DISK.DSK
 ```
 
 After boot, `STATUS` should show PC near `C029` and `PEEK C200` should return
 `44` (ASCII `D`). The host equivalent is
 `sh host-test/run_cbios_disk_boot_test.sh`.
+
+For the write path, `make_disk_write_test_image.py` creates `WRTEST.DSK`.
+Its boot sector writes bytes `00..FF` twice to track 0, side 0, sector 2,
+then stores `W` at `C210`. After boot, `PEEK C210` returns `57`; after the
+app's writeback, offset 512 of the image must contain the same 512-byte
+pattern. `WRTEST.DSK` is a valid 8.3 leaf name, so writeback keeps the name.

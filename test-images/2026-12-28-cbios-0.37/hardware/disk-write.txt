@@ -1,0 +1,21 @@
+Hardware write/writeback check (CM4S, image msx-pi4-cm4s-dwc2.img)
+
+Image: WRTEST.DSK (720 KiB, 8.3 leaf name)
+Boot sector writes bytes 00..FF twice to track 0, side 0, sector 2.
+
+Before power-off/readback:
++STATUS frames=695 paused=0 menu=0 machine=1 cart=SLOTS (MSXBUS) pc=C065
++PEEK C210=57                       ('W')
+
+Read back through USB mass storage after the app flushed the image:
+WRTEST.DSK exists: True
+size: 737280
+sector2 pattern exact: True
+sector2 first 16: 000102030405060708090a0b0c0d0e0f
+filename preserved: WRTEST.DSK
+
+Long-name protection check:
+- Image LONGDISK1.DSK (9-character base) with disk.write left at default.
+- PEEK C210=00 (write-test marker not written).
+- BOOT.LOG line:
+  DISK: long image name; mounting read-only (use an 8.3 leaf name for writeback)

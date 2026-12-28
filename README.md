@@ -53,9 +53,12 @@ The MSX2 profile now loads `cbios_disk.rom` in slot 3-1 and attaches a
 National-style WD2793 controller. Set `disk.drivea=path/to/image.dsk` in
 `msx.ini` to mount a raw floppy in drive A; `disk.write=off` makes it
 read-only. With no image, C-BIOS reports an empty drive and returns to Disk
-BASIC. Dirty images are written back in the background and before reset. The
-host suite covers CHS sector reads/writes, write-protect and missing-sector
-errors, a generated disk booting through C-BIOS, and the no-media fallback.
+BASIC. Dirty images are written back in the background and before reset.
+Writable images must use an 8.3 leaf name such as `DISK.DSK`: Circle's FAT
+writer would rename a long leaf, so long-named images are mounted read-only
+with a warning. The host suite covers CHS sector reads/writes, write-protect
+and missing-sector errors, a generated disk booting through C-BIOS, and the
+no-media fallback.
 Track formatting and cycle-exact disk timing are not implemented, so the
 whole-disk release gate remains open.
 

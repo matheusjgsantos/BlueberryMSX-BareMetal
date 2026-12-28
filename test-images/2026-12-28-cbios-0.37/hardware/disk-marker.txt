@@ -1,0 +1,9 @@
+Hardware disk-boot check (CM4S, image msx-pi4-cm4s-dwc2.img)
+
+UART STATUS:
++STATUS frames=837 paused=0 menu=0 machine=1 cart=SLOTS (MSXBUS) pc=C029
+
+UART PEEK results (C200..C20B):
+44 49 53 4B 2D 42 4F 4F 54 2D 4F 4B
+
+Decoded marker: DISK-BOOT-OK

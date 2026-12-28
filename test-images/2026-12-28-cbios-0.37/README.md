@@ -1,7 +1,8 @@
 # C-BIOS 0.37 test images (2026-12-28)
 
-Development bundle for the C-BIOS 0.37 loader update. **Not a release and not
-yet hardware-verified.** `release/v1.0/` is unchanged.
+Development bundle for the C-BIOS 0.37 loader update. **Not a release.**
+CM4S hardware verification passed on 2026-12-28; the other board-family
+matrix runs remain pending. `release/v1.0/` is unchanged.
 
 ## Images
 
@@ -13,9 +14,9 @@ yet hardware-verified.** `release/v1.0/` is unchanged.
 
 Build results:
 
-- Pi 3: 609,960 bytes, `_end=0x001b40f0`.
-- Pi 4 xHCI: 658,216 bytes, `_end=0x001bfff8`.
-- CM4S DWC2: 640,160 bytes, `_end=0x001bb978`.
+- Pi 3: 610,152 bytes, `_end=0x001b43b0`.
+- Pi 4 xHCI: 658,408 bytes, `_end=0x001c00b8`.
+- CM4S DWC2: 640,352 bytes, `_end=0x001bba38`.
 - All are below Circle's `0x208000` kernel limit. The only compiler warnings
   were the existing `ARM_ALLOW_MULTI_CORE` redefinitions.
 
@@ -54,7 +55,12 @@ Passed on 2026-12-28:
 - C-BIOS 0.37 payload rebuild from pinned C-BIOS/pasmo commits: all ROMs and
   `SHA256SUMS` match byte-for-byte.
 
-## Hardware verification still required
+## Hardware verification
+
+CM4S passed: BASIC (no media), cartridge boot, disk boot, exact sector
+writeback, and long-name read-only protection. See `hardware/README.md` for
+the evidence and UART/PEEK results. The remaining board families should be
+checked with the procedure below:
 
 1. Ensure HDMI is selected (`ignore_lcd=1` in `config.txt` for the HDMI
    capture setup; DSI uses `ignore_lcd=0`).
@@ -62,10 +68,15 @@ Passed on 2026-12-28:
    `BIOS/` on the data partition.
 3. Verify MSX1 and MSX2 reach the clean-room BASIC prompt with no cartridge.
 4. Verify a cartridge still boots through the C-BIOS 0.37 slot search.
-5. Optional disk check: copy `DISK_BOOT.DSK` to the data partition and set
-   `disk.drivea=DISK_BOOT.DSK` in `msx.ini`. The generated boot sector copies
+5. Optional disk check: copy `DISK.DSK` to the data partition and set
+   `disk.drivea=DISK.DSK` in `msx.ini`. The generated boot sector copies
    a marker and loops at `C029`; `PEEK C200` should return `44` (`'D'`).
-   Removing `disk.drivea` should return to the Disk BASIC prompt.
+   Removing `disk.drivea` should return to the Disk BASIC prompt. For the
+   write-path check, use `WRTEST.DSK` instead: its boot sector writes a
+   known pattern to sector 2 and stores `W` at `C210`; after writeback the
+   image must contain that pattern at offset 512. Use 8.3 leaf names for
+   writable images; long names are mounted read-only because Circle's FAT
+   writer would otherwise rename them.
 6. Record board, image SHA-256, UART log, capture and result here.
 
 This bundle also includes the National WD2793 disk controller and raw-image

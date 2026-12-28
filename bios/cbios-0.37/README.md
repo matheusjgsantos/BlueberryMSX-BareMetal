@@ -30,7 +30,9 @@ For MSX2, the loader places `cbios_disk.rom` in slot 3-1 and the core attaches
 its WD2793-compatible controller at the National register window
 (`0x7FB8-0x7FBC`). Drive A can mount one raw floppy image; a missing image
 leaves an empty, not-ready drive and C-BIOS returns to Disk BASIC. Sector
-writes are queued and written back through the host filesystem.
+writes are queued and written back through the host filesystem. Use an 8.3
+leaf name for writable images (for example `DISK.DSK`); long leaf names are
+mounted read-only so the Circle FAT writer cannot rename them.
 
 ## Card installation
 

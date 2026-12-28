@@ -37,7 +37,7 @@ def make_image():
 
 
 if __name__ == "__main__":
-    output = sys.argv[1] if len(sys.argv) > 1 else "DISK_BOOT.DSK"
+    output = sys.argv[1] if len(sys.argv) > 1 else "DISK.DSK"
     with open(output, "wb") as f:
         f.write(make_image())
     print(f"{output} {720 * 1024}")
