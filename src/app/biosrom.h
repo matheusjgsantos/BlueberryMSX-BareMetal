@@ -9,6 +9,7 @@
 //
 //   MSX1    BIOS/cbios_main_msx1.rom  -> slot 0/0 @ 0x0000
 //           BIOS/cbios_logo_msx1.rom  -> slot 0/0 @ 0x8000
+//                               + BIOS/cbios_disk.rom -> slot 3/1 @ 0x4000
 //   MSX2    ... msx2 main/logo + BIOS/cbios_sub_msx2.rom -> slot 3/0 @ 0x0000
 //                               + BIOS/cbios_disk.rom -> slot 3/1 @ 0x4000
 //   MSX2+   ... msx2+ main/logo + BIOS/cbios_sub_msx2+.rom

@@ -33,6 +33,8 @@ git clone https://github.com/rsta2/circle.git "$HOME/src/circle"
 git -C "$HOME/src/circle" checkout Step51
 git -C "$HOME/src/circle" apply \
     "$BARE_METAL/tools/circle-patches/blueberrymsx-platform.patch"
+git -C "$HOME/src/circle" apply \
+    "$BARE_METAL/tools/circle-patches/blueberrymsx-fat-lfn-fix.patch"
 cp -a "$HOME/src/circle" "$HOME/src/circle-cm4s-build"
 cd "$HOME/src/circle-cm4s-build"
 git apply "$BARE_METAL/tools/hwlab/cm4s-dwc2/circle-dwc2.patch"

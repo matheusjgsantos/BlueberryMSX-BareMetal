@@ -194,11 +194,13 @@ static bool ServiceUiQueue (CKernel *pKernel)
 				}
 				if (nCart == CartDiskFile)
 				{
-					// Disk images are an MSX2 media path. Keep the current
-					// cartridge selection until a DSK is actually chosen.
-					if (pKernel->GetMachineType () != 1)
+					// Keep the current cartridge selection until a DSK
+					// is actually chosen. MSX1 and MSX2 both support the
+					// C-BIOS National disk interface; Coleco does not.
+					if (pKernel->GetMachineType () != 0 &&
+					    pKernel->GetMachineType () != 1)
 					{
-						pKernel->LogLine ("UI: disk images require the MSX2 profile");
+						pKernel->LogLine ("UI: disk images require MSX1 or MSX2");
 						bChanged = TRUE;
 						break;
 					}

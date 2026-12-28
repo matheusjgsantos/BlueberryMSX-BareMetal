@@ -14,8 +14,9 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 CIRCLE=${CIRCLEHOME:-$HERE/../../../BlueberryMSX/circle}
 TMP=${TMPDIR:-/tmp}/circle_fat_test.$$
 BIN=$HERE/fat_path_test
+LFN_BIN=$HERE/fat_lfn_test
 
-cleanup() { rm -rf "$TMP"; }
+cleanup() { rm -rf "$TMP" "$LFN_BIN"; }
 trap cleanup EXIT
 
 mkdir -p "$TMP"
@@ -31,6 +32,17 @@ g++ -std=c++17 -O1 -g -Wall -Wextra -Wno-unused-parameter \
 	"$CIRCLE/lib/fs/fat/fatinfo.cpp" \
 	"$CIRCLE/lib/fs/fat/fat.cpp" \
 	-o "$BIN"
+
+g++ -std=c++17 -O1 -g -Wall -Wextra -Wno-unused-parameter \
+	-DAARCH=64 -DRASPPI=3 \
+	-I "$HERE/stub" -I "$CIRCLE/include" -I "$CIRCLE/lib" \
+	"$HERE/fat_lfn_test.cpp" \
+	"$CIRCLE/lib/fs/fat/fatdir.cpp" \
+	"$CIRCLE/lib/fs/fat/fatfs.cpp" \
+	"$CIRCLE/lib/fs/fat/fatcache.cpp" \
+	"$CIRCLE/lib/fs/fat/fatinfo.cpp" \
+	"$CIRCLE/lib/fs/fat/fat.cpp" \
+	-o "$LFN_BIN"
 
 run_case() {
 	BITS=$1
@@ -60,5 +72,19 @@ run_case() {
 
 run_case 16 16
 run_case 32 64
+
+for BITS in 16 32; do
+	IMG=$TMP/lfn$BITS.img
+	if [ "$BITS" = "16" ]; then
+		python3 "$HERE/fatimg.py" mkfs16 "$IMG" 16
+	else
+		dd if=/dev/zero of="$IMG" bs=1M count=64 status=none
+		mkfs.vfat -n MSXLFN "$IMG" >/dev/null
+	fi
+	python3 "$HERE/fatimg.py" mkdir "$IMG" D
+	python3 "$HERE/lfn_stale_test.py" "$IMG" D
+	echo "FAT$BITS: stale LFN regression"
+	"$LFN_BIN" "$IMG" D/WRTEST.DSK
+done
 
 echo "All Circle FAT path tests passed!"

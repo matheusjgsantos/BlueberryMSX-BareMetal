@@ -36,6 +36,7 @@ static const TBiosRom s_Msx1Roms[] =
 {
 	{ "cbios_main_msx1.rom", 0, 0, 0x0000 },
 	{ "cbios_logo_msx1.rom", 0, 0, 0x8000 },
+	{ "cbios_disk.rom",      3, 1, 0x4000 },
 };
 
 static const TBiosRom s_Msx2Roms[] =
@@ -57,7 +58,7 @@ static const TBiosRom s_Msx2PlusRoms[] =
 static const TBiosSet s_BiosSets[] =
 {
 	// MSX1: 64 KiB RAM in slot 3/0, main+logo BIOS in slot 0/0
-	{ s_Msx1Roms,     2, 3, 0, 0xC0 },
+	{ s_Msx1Roms,     3, 3, 0, 0xC0 },
 	// MSX2: RAM in slot 3/2, SUB-ROM in slot 3/0
 	{ s_Msx2Roms,     4, 3, 2, 0xC0 },
 	// MSX2+: MSX2 plus MSX-MUSIC in slot 3/1

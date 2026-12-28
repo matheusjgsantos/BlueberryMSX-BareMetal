@@ -26,11 +26,11 @@ exact payload.
   MSX-DOS 2 ROM, and `cbios_kanji.rom`/`cbios_kanji_driver.rom` are included
   for future MSX2+/disk/kanji integration.
 
-For MSX2, the loader places `cbios_disk.rom` in slot 3-1 and the core attaches
-its WD2793-compatible controller at the National register window
+For MSX1 and MSX2, the loader places `cbios_disk.rom` in slot 3-1 and the core
+attaches its WD2793-compatible controller at the National register window
 (`0x7FB8-0x7FBC`). Drive A can mount one raw floppy image; a missing image
 leaves an empty, not-ready drive and C-BIOS returns to Disk BASIC. Sector
-writes are queued and written back through the host filesystem. The MSX2
+writes are queued and written back through the host filesystem. The MSX1/MSX2
 overlay's **DISK FROM FILE** row browses `.dsk` images, mounts the selection in
 drive A and reboots without a cartridge. Use an 8.3 leaf name for writable
 images (for example `DISK.DSK`); long leaf names are mounted read-only so the
@@ -44,11 +44,28 @@ loader expects these names:
 
 | Machine | Files |
 |---|---|
-| MSX1 | `cbios_main_msx1.rom`, `cbios_logo_msx1.rom` |
+| MSX1 | `cbios_main_msx1.rom`, `cbios_logo_msx1.rom`, `cbios_disk.rom` |
 | MSX2 | `cbios_main_msx2.rom`, `cbios_logo_msx2.rom`, `cbios_sub_msx2.rom`, `cbios_disk.rom` |
 | MSX2+ | `cbios_main_msx2+.rom`, `cbios_logo_msx2+.rom`, `cbios_sub_msx2+.rom`, `cbios_music.rom` (disk layout is reserved for the gated MSX2+ profile) |
 
 The old `cbios_sub.rom` is not part of C-BIOS 0.37.
+
+## Changelog/version mapping
+
+The upstream 0.37 changelog confirms this machine-to-ROM mapping:
+
+| Machine | Main ROM / BASIC | SUB ROM | Other ROMs |
+|---|---|---|---|
+| MSX1 | `cbios_main_msx1.rom` / BASIC 1.0 | none | `cbios_logo_msx1.rom`; optional `cbios_disk.rom` in 3-1 with RAM in 3-0 |
+| MSX2 | `cbios_main_msx2.rom` / BASIC 2.0 | `cbios_sub_msx2.rom` | `cbios_logo_msx2.rom`; `cbios_disk.rom` in 3-1 |
+| MSX2+ | `cbios_main_msx2+.rom` / BASIC 3.0 | `cbios_sub_msx2+.rom` | `cbios_logo_msx2+.rom`, `cbios_music.rom` |
+
+The changelog also notes that BASIC is present in every machine, that Disk
+BASIC is available on machines with a disk drive, and that the 0.36 split
+SUB-ROM names remain required in 0.37. Our payload is built from the 0.37
+release commit `dce609cd8ccac490addb14e7ad3ab3c6d5d7f13b`; the host tests
+verify the MSX1 1.0 and MSX2 2.0 prompt strings, and the MSX2+ 3.0 prompt
+under the MSX2 core profile.
 
 ## Host verification
 

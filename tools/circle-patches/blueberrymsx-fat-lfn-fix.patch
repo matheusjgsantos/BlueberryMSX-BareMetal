@@ -1,0 +1,30 @@
+--- a/lib/fs/fat/fatdir.cpp
++++ b/lib/fs/fat/fatdir.cpp
+@@ -239,6 +239,13 @@
+ 				}
+ 			}
+ 		}
++		else
++		{
++			/* A deleted entry ends any preceding LFN sequence, so
++			 * the next valid short-only entry is not skipped. */
++			bHaveLongName = FALSE;
++			nLongNameLen = 0;
++		}
+ 
+ 		m_pCache->FreeSector (m_pBuffer, 1);
+ 		m_pBuffer = 0;
+@@ -525,6 +532,13 @@
+ 				bHaveLongName = FALSE;
+ 				nLongNameLen = 0;
+ 			}
++		}
++		else
++		{
++			/* A deleted entry ends any preceding LFN sequence, so
++			 * the next valid short-only entry is not skipped. */
++			bHaveLongName = FALSE;
++			nLongNameLen = 0;
+ 		}
+ 
+ 		m_pCache->FreeSector (pBuffer, 1);

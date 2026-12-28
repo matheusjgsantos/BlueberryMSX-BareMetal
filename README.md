@@ -49,7 +49,7 @@ host-test/run_cbios_basic_boot_test.sh`, which boots to the MSX1, MSX2 and
 MSX2+ C-BIOS BASIC prompts. This does not make MSX2+ a supported machine
 profile.
 
-The MSX2 profile now loads `cbios_disk.rom` in slot 3-1 and attaches a
+The MSX1 and MSX2 profiles load `cbios_disk.rom` in slot 3-1 and attach a
 National-style WD2793 controller. Set `disk.drivea=path/to/image.dsk` in
 `msx.ini` to mount a raw floppy in drive A; `disk.write=off` makes it
 read-only. With no image, C-BIOS reports an empty drive and returns to Disk
@@ -87,6 +87,8 @@ emulator from source, apply the project's Circle platform patches once:
 ```sh
 git -C "$CIRCLE" apply \
     "$BARE_METAL/tools/circle-patches/blueberrymsx-platform.patch"
+git -C "$CIRCLE" apply \
+    "$BARE_METAL/tools/circle-patches/blueberrymsx-fat-lfn-fix.patch"
 ```
 
 If you only copy the prebuilt release images below, the patch is not needed;
@@ -229,8 +231,9 @@ CIRCLE="$HOME/src/circle"
 BARE_METAL=/path/to/BlueberryMSX-BareMetal
 ```
 
-Apply `tools/circle-patches/blueberrymsx-platform.patch` to the Circle tree
-once before building. Circle's static libraries are shared between targets and
+Apply both `tools/circle-patches/blueberrymsx-platform.patch` and
+`blueberrymsx-fat-lfn-fix.patch` to the Circle tree once before building.
+Circle's static libraries are shared between targets and
 Make does not track changes to the `RASPPI` compiler define. **Clean and rebuild
 Circle's libraries whenever switching between Pi 3 and Pi 4.** Otherwise a Pi 4
 image can accidentally link the Pi 3 SDHOST backend.

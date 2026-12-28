@@ -5,6 +5,10 @@ upstream Circle **Step51** (`6177984e30fac5e65582d171d43f1563368a94ac`). It
 contains the FAT path/long-name handling, boot-delay and logging changes, USB
 gadget fixes and the other platform integration used by this emulator.
 
+`blueberrymsx-fat-lfn-fix.patch` applies on top of it and resets stale VFAT
+long-name state when a deleted directory entry is encountered. Without it a
+short-only file following an orphaned LFN chain can be skipped by FileOpen.
+
 Apply it to a fresh checkout before building the emulator:
 
 ```sh
@@ -12,6 +16,8 @@ git clone https://github.com/rsta2/circle.git "$HOME/src/circle"
 git -C "$HOME/src/circle" checkout Step51
 git -C "$HOME/src/circle" apply \
     /path/to/BlueberryMSX-BareMetal/tools/circle-patches/blueberrymsx-platform.patch
+git -C "$HOME/src/circle" apply \
+    /path/to/BlueberryMSX-BareMetal/tools/circle-patches/blueberrymsx-fat-lfn-fix.patch
 ```
 
 Then configure/build Circle and the app with `CIRCLE="$HOME/src/circle"` and

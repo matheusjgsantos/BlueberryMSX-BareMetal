@@ -1046,8 +1046,8 @@ gcc -O1 -Wall -Wextra -Iinclude -Isrc/chips/vdp -Isrc/app \
   and no-media fallback) and the full documented suite pass; the disk tests
   also pass under ASan/UBSan. An external local `MSX-DOS.dsk` reaches the
   `MSX-DOS version 1.05` / `A>` prompt in the host integration probe.
-  Images in `test-images/2026-12-28-cbios-0.37/`: Pi 3 611,304 B
-  (`_end=0x001b4830`), Pi 4 xHCI 659,560 B (`_end=0x001c0538`), CM4S DWC2
+  Images in `test-images/2026-12-28-cbios-0.37/`: Pi 3 611,368 B
+  (`_end=0x001b4870`), Pi 4 xHCI 659,624 B (`_end=0x001c0578`), CM4S DWC2
   641,568 B (`_end=0x001bbef8`). CM4S hardware verification on 2026-12-28:
   no-media BASIC reached `C-BIOS BASIC version 2.0` / `Disk BASIC version
   1.0` / `Ok`; `ROM SPMANBOW.ROM` ran cartridge code at `pc=47F7`;
@@ -1058,7 +1058,10 @@ gcc -O1 -Wall -Wextra -Iinclude -Isrc/chips/vdp -Isrc/app \
   marker. The MSX2 overlay also gained **DISK FROM FILE**: F11 -> disk row
   opens a DSK-only browser (`LOAD DSK FROM SD`), and selecting
   `DISKS/WRTEST.DSK` booted it (`cart=DISK FROM FILE`, `pc=C065`,
-  `C210=57`). A subsequent `DISK DISKS/DISK.DSK` booted the new image while
+  `C210=57`). MSX1 also loads `cbios_disk.rom` in slot 3-1 with expanded
+  slot 3; the MSX1 profile booted `DISKS/WRTEST.DSK` at `pc=C065` with
+  `C210=57` and opened the DSK browser from the overlay. A subsequent
+  `DISK DISKS/DISK.DSK` booted the new image while
   readback proved the old WRTEST image was written to its own active path,
   not over the new selection. Evidence:
   `test-images/2026-12-28-cbios-0.37/hardware/`. Track

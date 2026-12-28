@@ -213,7 +213,9 @@ static boolean DiskLeafIs83 (const char *pPath)
 // drive; this keeps C-BIOS from waiting forever on a floating register window.
 boolean CKernel::LoadDisk (void)
 {
-	if (m_pMachine == 0 || m_pMachine->machineType != MSX_MACHINE_MSX2)
+	if (m_pMachine == 0 ||
+	    (m_pMachine->machineType != MSX_MACHINE_MSX1 &&
+	     m_pMachine->machineType != MSX_MACHINE_MSX2))
 	{
 		return TRUE;
 	}
@@ -269,7 +271,7 @@ boolean CKernel::LoadDisk (void)
 		}
 	}
 
-	// MSX2's C-BIOS disk ROM lives in slot 3-1. MSX2+ would use 3-3 with
+	// MSX1/MSX2 C-BIOS disk ROMs live in slot 3-1. MSX2+ would use 3-3 with
 	// music in 3-1, but that machine profile remains gated.
 	boolean bWritable = m_Config.bDiskWrite;
 	if (bWritable && nSize != 0 && !DiskLeafIs83 (m_Config.sDiskA))
@@ -2136,9 +2138,9 @@ void CKernel::HandleControlLine (const char *pLine)
 			CtrlReply ("-ERR DISK <data-partition path>");
 			return;
 		}
-		if (m_Config.nMachine != 1)
+		if (m_Config.nMachine != 0 && m_Config.nMachine != 1)
 		{
-			CtrlReply ("-ERR DISK requires MSX2");
+			CtrlReply ("-ERR DISK requires MSX1 or MSX2");
 			return;
 		}
 		SetDiskPath (pArg);

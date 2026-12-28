@@ -186,8 +186,7 @@ static int active_subslot(const MSX_Machine *machine, unsigned region)
 
 static int subslot_register_selected(const MSX_Machine *machine)
 {
-    return machine->machineType == MSX_MACHINE_MSX2
-        && (machine->expandedSlotMask &
+    return (machine->expandedSlotMask &
             (1u << (machine->activeSlot[3] & 3))) != 0;
 }
 
@@ -732,7 +731,10 @@ MSX_Machine* msx_create_profile(MSX_MachineType type) {
         machine->coleco_keypad = 0x0F;
         machine->coleco_joystick_mode = 1;
     }
-    machine->expandedSlotMask = type == MSX_MACHINE_MSX2 ? (1u << 3) : 0;
+    /* MSX1 also uses an expanded slot 3 when a disk interface is attached
+     * (C-BIOS_MSX1_DISK): RAM 3-0 and National WD2793 disk 3-1. */
+    machine->expandedSlotMask = (type == MSX_MACHINE_MSX1 ||
+                                 type == MSX_MACHINE_MSX2) ? (1u << 3) : 0;
 
     machine->bus.ref = machine;
     machine->bus.read_mem = slot_read_mem;

@@ -3,6 +3,7 @@
 #include "msx_disk.h"
 #include "R800.h"
 #include "v9938.h"
+#include "tms9918.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,6 +42,20 @@ static MSX_Machine *make_disk_machine(void)
     load_rom(machine, 0, 0, 0x0000, "cbios_main_msx2.rom");
     load_rom(machine, 0, 0, 0x8000, "cbios_logo_msx2.rom");
     load_rom(machine, 3, 0, 0x0000, "cbios_sub_msx2.rom");
+    load_rom(machine, 3, 1, 0x4000, "cbios_disk.rom");
+    machine->bus.write_io(machine->bus.ref, 0xA8, 0xC0);
+    return machine;
+}
+
+static MSX_Machine *make_msx1_disk_machine(void)
+{
+    MSX_Machine *machine = msx_create();
+    CHECK(machine != NULL);
+    uint8_t zero = 0;
+    msx_set_slot(machine, 3, 0, &zero, 0);
+    memset(machine->slots[3].subslots[0].data, 0, SLOT_MAX_SIZE);
+    load_rom(machine, 0, 0, 0x0000, "cbios_main_msx1.rom");
+    load_rom(machine, 0, 0, 0x8000, "cbios_logo_msx1.rom");
     load_rom(machine, 3, 1, 0x4000, "cbios_disk.rom");
     machine->bus.write_io(machine->bus.ref, 0xA8, 0xC0);
     return machine;
@@ -116,10 +131,41 @@ static void test_no_media_returns_to_basic(void)
     msx_destroy(machine);
 }
 
+static void test_msx1_bootable_disk(void)
+{
+    MSX_Machine *machine = make_msx1_disk_machine();
+    uint8_t image[720 * 1024];
+    make_boot_disk(image);
+    CHECK(msx_disk_attach(machine, 3, 1, image, sizeof image, 1));
+    for (unsigned frame = 0; frame < FRAMES; frame++)
+        msx_step_frame(machine, MSX_FRAME_TICKS);
+
+    CHECK(((R800 *)machine->z80)->regs.PC.W == 0xC029);
+    CHECK(memcmp(machine->slots[3].subslots[0].data + 0xC200,
+                 "DISK-BOOT-OK", 12) == 0);
+    CHECK(!msx_disk_dirty(machine));
+    msx_destroy(machine);
+}
+
+static void test_msx1_no_media_reaches_firmware(void)
+{
+    MSX_Machine *machine = make_msx1_disk_machine();
+    CHECK(msx_disk_attach(machine, 3, 1, NULL, 0, 0));
+    for (unsigned frame = 0; frame < FRAMES; frame++)
+        msx_step_frame(machine, MSX_FRAME_TICKS);
+
+    TMS9918 *vdp = (TMS9918 *)machine->vdp;
+    CHECK(contains(vdp->vram, 0x4000, "Enter date") ||
+          contains(vdp->vram, 0x4000, "C-BIOS BASIC version 1.0"));
+    msx_destroy(machine);
+}
+
 int main(void)
 {
     test_bootable_disk();
     test_no_media_returns_to_basic();
-    puts("PASS: C-BIOS 0.37 disk boot and no-media fallback");
+    test_msx1_bootable_disk();
+    test_msx1_no_media_reaches_firmware();
+    puts("PASS: C-BIOS 0.37 disk boot and no-media fallback (MSX1 + MSX2)");
     return 0;
 }

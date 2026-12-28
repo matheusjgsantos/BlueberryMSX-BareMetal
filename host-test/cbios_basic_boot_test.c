@@ -50,9 +50,15 @@ static int check_msx1(void)
     memset(machine->slots[3].subslots[0].data, 0, SLOT_MAX_SIZE);
     load_rom(machine, 0, 0, 0x0000, "cbios_main_msx1.rom");
     load_rom(machine, 0, 0, 0x8000, "cbios_logo_msx1.rom");
+    load_rom(machine, 3, 1, 0x4000, "cbios_disk.rom");
+    if (!msx_disk_attach(machine, 3, 1, NULL, 0, 0)) return 1;
     machine->bus.write_io(machine->bus.ref, 0xA8, 0xC0);
-    for (unsigned frame = 0; frame < FRAMES; frame++)
+    for (unsigned frame = 0; frame < FRAMES; frame++) {
+        /* C-BIOS asks for the date on a fresh MSX1 boot; accept it. */
+        if (frame == 600) msx_ppi_set_ec(machine, MSX_EC_RETURN, 1);
+        if (frame == 610) msx_ppi_set_ec(machine, MSX_EC_RETURN, 0);
         msx_step_frame(machine, MSX_FRAME_TICKS);
+    }
 
     TMS9918 *vdp = (TMS9918 *)machine->vdp;
     int ok = ((R800 *)machine->z80)->regs.PC.W != 0 &&
