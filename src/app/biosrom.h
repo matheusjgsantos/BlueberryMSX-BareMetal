@@ -16,7 +16,7 @@
 //                                      + BIOS/cbios_music.rom
 //                                      -> slot 3/1 @ 0x4000
 //
-// C-BIOS 0.37's split SUB-ROM names are required; the old cbios_sub.rom is
+// C-BIOS 0.38's split SUB-ROM names are required; the old cbios_sub.rom is
 // not part of that release. This replaces the C-BIOS images that used to be
 // linked into msx.img. A missing BIOS is fatal: the machine cannot boot
 // without one, so the caller must halt when Bios_Load() fails.

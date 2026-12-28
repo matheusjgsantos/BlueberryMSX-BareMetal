@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define BIOS_DIR "bios/cbios-0.37/"
+#define BIOS_DIR "bios/cbios-0.38/"
 #define BLACK 0x000000u
 #define RED   0xFF0000u
 #define GREEN 0x00FF00u

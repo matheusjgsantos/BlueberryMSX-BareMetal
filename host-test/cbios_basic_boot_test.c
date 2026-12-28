@@ -1,4 +1,4 @@
-/* C-BIOS 0.37 boot test: clean-room BASIC must reach its prompt. */
+/* C-BIOS 0.38 boot test: clean-room BASIC must reach its prompt. */
 #include "msx.h"
 #include "R800.h"
 #include "msx_disk.h"
@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define BIOS_DIR "bios/cbios-0.37/"
+#define BIOS_DIR "bios/cbios-0.38/"
 #define FRAMES 1800
 
 static void load_rom(MSX_Machine *machine, int slot, int subslot,
@@ -128,6 +128,6 @@ static int check_msx2plus(void)
 int main(void)
 {
     if (check_msx1() || check_msx2() || check_msx2plus()) return 1;
-    puts("PASS: C-BIOS 0.37 BASIC prompt on MSX1, MSX2 and MSX2+");
+    puts("PASS: C-BIOS 0.38 BASIC prompt on MSX1, MSX2 and MSX2+");
     return 0;
 }

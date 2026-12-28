@@ -32,7 +32,7 @@ struct V9938TraceLaunch {
 extern struct V9938TraceLaunch v9938_trace_launch[32];
 #endif
 
-#define BIOS_DIR "bios/cbios-0.37/"
+#define BIOS_DIR "bios/cbios-0.38/"
 
 static void load_rom(MSX_Machine *machine, int slot, int subslot,
                      unsigned offset, const char *name)

@@ -24,24 +24,25 @@ from partition 2, and keeps its cartridge/frame dumps off the boot files.
 `BIOS/` must contain the C-BIOS files shipped in the release bundle. `ROMS/` is
 optional; ROM images can also be placed in subdirectories on the data partition.
 
-## C-BIOS 0.37, BASIC and disk status
+## C-BIOS 0.38, BASIC and disk status
 
-The development payload in `bios/cbios-0.37/` upgrades the emulator to
-[C-BIOS 0.37](https://github.com/cbios/cbios). Its main ROMs include the
+The development payload in `bios/cbios-0.38/` upgrades the emulator to
+[C-BIOS 0.38](https://github.com/cbios/cbios). Its main ROMs include the
 clean-room BASIC, and with no cartridge inserted C-BIOS reaches the BASIC
 prompt. The payload also contains the WD2793 disk ROM, MSX-DOS 2 ROM, MSX-MUSIC
 ROM and Kanji images. Rebuild it from the pinned sources with:
 
 ```sh
-tools/cbios/build-0.37.sh
+tools/cbios/build-0.38.sh
 ```
 
-C-BIOS 0.37 splits the SUB ROM, so the loader now uses
+C-BIOS 0.38 retains the split SUB ROM layout, so the loader uses
 `cbios_sub_msx2.rom` for MSX2 and `cbios_sub_msx2+.rom` for the MSX2+ BIOS set;
-the old `cbios_sub.rom` is not part of 0.37. Copy the *contents* of
-`bios/cbios-0.37/` into `BIOS/` on the data partition (preserving local files
-such as `colecovision.rom`). `bios/cbios-0.37/README.md` lists the per-machine
-layout and checksums. `release/v1.0/` intentionally keeps its verified payload
+the old `cbios_sub.rom` is not part of 0.38. C-BIOS 0.38 also fixes Disk BASIC
+file numbers 7 and higher, which now correctly report `Bad file number`.
+Copy the *contents* of `bios/cbios-0.38/` into `BIOS/` on the data partition
+(preserving local files such as `colecovision.rom`). `bios/cbios-0.38/README.md`
+lists the per-machine layout and checksums. `release/v1.0/` intentionally keeps its verified payload
 until a new release is qualified.
 
 The BASIC integration is host-tested by `sh
@@ -302,7 +303,7 @@ konami|konamiscc|none`, `msxbus=on|off`, `msxbus.dump=on|off`, and
 `msxbus.dumpmapper=linear|konami|konamiscc|ascii8`. `machine=msx2` selects the
 in-progress MSX2 profile; MSX2+ is not qualified and `machine=msx2+` currently
 falls back to MSX1. See `Docs/MSX2_COMPLETION.md` for the remaining gates and
-`bios/cbios-0.37/README.md` for the C-BIOS payload layout.
+`bios/cbios-0.38/README.md` for the C-BIOS payload layout.
 
 Use the overlay menu to open **ROM FROM FILE** and load `.rom`, `.bin`, `.mx1`,
 `.mx2`, or `.col` files from the data partition. On the MSX1 and MSX2 profiles,

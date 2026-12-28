@@ -1,4 +1,4 @@
-/* C-BIOS 0.37 + National/WD2793 boot integration tests. */
+/* C-BIOS 0.38 + National/WD2793 boot integration tests. */
 #include "msx.h"
 #include "msx_disk.h"
 #include "R800.h"
@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define BIOS_DIR "bios/cbios-0.37/"
+#define BIOS_DIR "bios/cbios-0.38/"
 #define FRAMES 1800
 #define CHECK(c) do { if (!(c)) { \
     fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); exit(1); \
@@ -166,6 +166,6 @@ int main(void)
     test_no_media_returns_to_basic();
     test_msx1_bootable_disk();
     test_msx1_no_media_reaches_firmware();
-    puts("PASS: C-BIOS 0.37 disk boot and no-media fallback (MSX1 + MSX2)");
+    puts("PASS: C-BIOS 0.38 disk boot and no-media fallback (MSX1 + MSX2)");
     return 0;
 }
