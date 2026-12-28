@@ -1773,6 +1773,7 @@ void CKernel::DetectUsbFloppy (void)
 	CDevice *pDevice = m_DeviceNameService.GetDevice ("ufd1", FALSE);
 	if (pDevice == 0)
 	{
+		LogLine ("USB FLOPPY: ufd1 not present after USB scan");
 		return;
 	}
 
