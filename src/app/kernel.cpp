@@ -316,7 +316,7 @@ boolean CKernel::LoadUsbFloppyDisk (void)
 		return FALSE;
 	}
 
-	const unsigned nMax = 1440u * 1024u;
+	const unsigned nMax = 720u * 1024u;
 	unsigned char *pImage = (unsigned char *) malloc (nMax);
 	if (pImage == 0)
 	{
@@ -326,9 +326,6 @@ boolean CKernel::LoadUsbFloppyDisk (void)
 
 	m_pUsbFloppy->Seek (0);
 	unsigned nSize = 0;
-	// USB floppy drives need time to spin up after enumeration; reading the
-	// first sector too early makes the CBI transport fail and retry.
-	CTimer::Get ()->MsDelay (2000);
 	while (nSize < nMax)
 	{
 		// All standard floppy sizes are multiples of 8 KiB; larger transfers
@@ -341,8 +338,7 @@ boolean CKernel::LoadUsbFloppyDisk (void)
 		nSize += 8192;
 	}
 
-	if (nSize != 360u * 1024u && nSize != 720u * 1024u &&
-	    nSize != 1440u * 1024u)
+	if (nSize != 360u * 1024u && nSize != 720u * 1024u)
 	{
 		free (pImage);
 		LogLine ("USB FLOPPY: no readable standard floppy media (drive A empty)");

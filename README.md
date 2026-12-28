@@ -56,7 +56,7 @@ National-style WD2793 controller. Set `disk.drivea=path/to/image.dsk` in
 read-only. With no image, C-BIOS reports an empty drive and returns to Disk
 BASIC. Dirty images are written back in the background and before reset.
 When a CBI USB floppy drive is detected on the USB host port, its inserted
-standard 360K/720K/1.44M image is copied to emulated drive A and written back
+standard 360K/720K image is copied to emulated drive A and written back
 on disk writes. USB floppy media is probed after USB enumeration rather than
 during boot; this avoids the boot hang caused by some drives blocking their
 control endpoint while media is present. If no readable USB media is present,

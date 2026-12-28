@@ -1,5 +1,5 @@
 diff --git a/lib/usb/usbmassdevice.cpp b/lib/usb/usbmassdevice.cpp
-index cce11774..c57e2f33 100644
+index cce11774..bf174ab8 100644
 --- a/lib/usb/usbmassdevice.cpp
 +++ b/lib/usb/usbmassdevice.cpp
 @@ -311,86 +311,13 @@ boolean CUSBBulkOnlyMassStorageDevice::Configure (void)
@@ -90,9 +90,9 @@ index cce11774..c57e2f33 100644
 +	// Read()/Write(). Some USB floppy drives stall the control endpoint while
 +	// media is present; the stock 100x100ms TestUnitReady loop, ReadCapacity
 +	// and partition-table reads here can hang emulator boot during USB
-+	// enumeration. Register with the common 1.44 MiB floppy geometry; the app
++	// enumeration. Register with the common 720 KiB MSX floppy geometry; the app
 +	// stops reading at the first failed block.
-+	m_nBlockCount = 2880;
++	m_nBlockCount = 1440;
  
  	unsigned nDeviceNumber = s_DeviceNumberPool.AllocateNumber (FALSE);
  	if (nDeviceNumber == CNumberPool::Invalid)
