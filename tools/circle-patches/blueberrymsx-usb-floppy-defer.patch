@@ -1,7 +1,20 @@
 diff --git a/lib/usb/usbfloppydevice.cpp b/lib/usb/usbfloppydevice.cpp
+index eb3158cd..e5c236b1 100644
 --- a/lib/usb/usbfloppydevice.cpp
 +++ b/lib/usb/usbfloppydevice.cpp
-@@ -317,51 +317,13 @@ boolean CUSBFloppyDiskDevice::Configure (void)
+@@ -36,6 +36,11 @@
+ 
+ #define MAX_TRIES		5			// max. attempts
+ 
++// Bound the interrupt status wait so a stalled CBI floppy cannot wedge boot
++// forever (DWHCI blocking transfers otherwise wait with USB_TIMEOUT_NONE).
++// Only interrupt endpoints support this timeout in Circle.
++#define FLOPPY_TRANSFER_TIMEOUT_MS	3000
++
+ // USB Mass Storage Control/Bulk/Interrupt (CBI) Transport
+ 
+ // Command Block Status
+@@ -317,51 +322,13 @@ boolean CUSBFloppyDiskDevice::Configure (void)
  		return FALSE;
  	}
  
@@ -19,8 +32,8 @@ diff --git a/lib/usb/usbfloppydevice.cpp b/lib/usb/usbfloppydevice.cpp
 -		SCSIReadCapacity.OperationCode = SCSI_OP_READ_CAPACITY;
 -
 -		if (Command (&SCSIReadCapacity, sizeof SCSIReadCapacity,
--				     &SCSIReadCapacityResponse, sizeof SCSIReadCapacityResponse,
--				     TRUE) == (int) sizeof SCSIReadCapacityResponse)
+-			     &SCSIReadCapacityResponse, sizeof SCSIReadCapacityResponse,
+-			     TRUE) == (int) sizeof SCSIReadCapacityResponse)
 -		{
 -			break;
 -		}
@@ -50,8 +63,133 @@ diff --git a/lib/usb/usbfloppydevice.cpp b/lib/usb/usbfloppydevice.cpp
 -	}
 -
 -	m_nBlockCount++;
-+	// Defer media readiness and capacity probing until Read()/Write(). Some
-+	// CBI floppy drives block their control endpoint while a disk is inserted;
-+	// probing here can hang emulator boot during USB enumeration. The common
-+	// USB floppy geometry is used until the first failed block ends a read.
++	// Do not test media or read capacity while the USB tree is being
++	// enumerated. Some CBI floppy drives block their control endpoint while
++	// a disk is inserted, which used to hang emulator boot before the MSX task
++	// existed. Read()/Write() perform the bounded ready check when the app
++	// actually adopts the device. 1.44 MiB is the safe default for the common
++	// USB floppy geometry; the app stops reading at the first failed block.
 +	m_nBlockCount = 2880;
+ 
+ 	LOGDBG ("Capacity is %u KBytes", m_nBlockCount / (0x400 / BLOCK_SIZE));
+ 
+@@ -383,60 +350,20 @@ boolean CUSBFloppyDiskDevice::Configure (void)
+ 
+ int CUSBFloppyDiskDevice::Read (void *pBuffer, size_t nCount)
+ {
+-	int nResult = WaitUnitReady ();
+-	if (nResult < 0)
+-	{
+-		return nResult;
+-	}
+-
+-	unsigned nTries = MAX_TRIES;
+-
+-	do
++	// Poll readiness (bounded), then make a single media read. A failed
++	// media read must not enter the old retry/reset path, which can block
++	// forever on a stalled CBI control transfer and wedge boot.
++	if (WaitUnitReady () < 0)
+ 	{
+-		nResult = TryRead (pBuffer, nCount);
+-
+-		if (nResult != (int) nCount)
+-		{
+-			int nStatus = Reset ();
+-			if (nStatus != 0)
+-			{
+-				return nStatus;
+-			}
+-		}
++		return -1;
+ 	}
+-	while (   nResult != (int) nCount
+-	       && --nTries > 0);
+ 
+-	return nResult;
++	return TryRead (pBuffer, nCount);
+ }
+ 
+ int CUSBFloppyDiskDevice::Write (const void *pBuffer, size_t nCount)
+ {
+-	int nResult = WaitUnitReady ();
+-	if (nResult < 0)
+-	{
+-		return nResult;
+-	}
+-
+-	unsigned nTries = MAX_TRIES;
+-
+-	do
+-	{
+-		nResult = TryWrite (pBuffer, nCount);
+-
+-		if (nResult != (int) nCount)
+-		{
+-			int nStatus = Reset ();
+-			if (nStatus != 0)
+-			{
+-				return nStatus;
+-			}
+-		}
+-	}
+-	while (   nResult != (int) nCount
+-	       && --nTries > 0);
+-
+-	return nResult;
++	return TryWrite (pBuffer, nCount);
+ }
+ 
+ u64 CUSBFloppyDiskDevice::Seek (u64 ullOffset)
+@@ -468,36 +395,11 @@ int CUSBFloppyDiskDevice::WaitUnitReady (void)
+ 			return 0;
+ 		}
+ 
+-#if RASPPI >= 4
+-		if (!GetEndpoint0 ()->GetXHCIEndpoint ()->ResetFromHalted ())
+-		{
+-			LOGERR ("Endpoint reset failed");
+-
+-			return -1;
+-		}
+-
+-		// TODO: Send CLEAR_TT_BUFFER for EP0 to the hub, this device is connected to.
+-#endif
+-
+-		TSCSIRequestSense SCSIRequestSense;
+-		memset (&SCSIRequestSense, 0, sizeof SCSIRequestSense);
+-		SCSIRequestSense.OperationCode = SCSI_REQUEST_SENSE;
+-		SCSIRequestSense.AllocationLength = sizeof (TSCSIRequestSenseResponse);
+-
+-		TSCSIRequestSenseResponse SCSIRequestSenseResponse;
+-		if (Command (&SCSIRequestSense, sizeof SCSIRequestSense,
+-			     &SCSIRequestSenseResponse, sizeof SCSIRequestSenseResponse,
+-			     TRUE) < 0)
+-		{
+-			LOGERR ("Request sense failed");
+-
+-			return -1;
+-		}
+-
+-		if (SCSIRequestSenseResponse.SenseKey == SCSI_SENSE_KEY_NOT_READY)
+-		{
+-			break;
+-		}
++		// Do not issue Request Sense here: a not-ready CBI device can leave
++		// the control status stage pending indefinitely. The interrupt
++		// status transfer of the TUR command is bounded by the timeout set
++		// in Command().
++		CTimer::Get ()->MsDelay (100);
+ 	}
+ 
+ 	LOGERR ("Unit is not ready");
+@@ -640,7 +542,8 @@ int CUSBFloppyDiskDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
+ 		DMA_BUFFER (u8, Status, 2);
+ 
+ 		assert (m_pEndpointInterrupt != 0);
+-		if (pHost->Transfer (m_pEndpointInterrupt, Status, 2) != 2)
++		if (pHost->Transfer (m_pEndpointInterrupt, Status, 2,
++				     FLOPPY_TRANSFER_TIMEOUT_MS) != 2)
+ 		{
+ 			LOGERR ("Status transfer failed");
+ 

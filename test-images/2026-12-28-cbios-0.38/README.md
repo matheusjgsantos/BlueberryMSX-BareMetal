@@ -14,9 +14,9 @@ are complete. `release/v1.0/` is unchanged.
 
 Build results:
 
-- Pi 3: 612,648 bytes, `_end=0x001b4d70`.
-- Pi 4 xHCI: 660,648 bytes, `_end=0x001c0978`.
-- CM4S DWC2: 642,592 bytes, `_end=0x001bc2f8`.
+- Pi 3: 611,240 bytes, `_end=0x001b47f0`.
+- Pi 4 xHCI: 659,368 bytes, `_end=0x001c0478`.
+- CM4S DWC2: 641,376 bytes, `_end=0x001bbe38`.
 - All are below Circle's `0x208000` kernel limit. The only compiler warnings
   were the existing `ARM_ALLOW_MULTI_CORE` redefinitions.
 
@@ -58,9 +58,9 @@ Passed on 2026-12-28:
 ## Hardware verification
 
 CM4S verified the C-BIOS 0.38 payload, BASIC boot, non-resetting DSK insertion,
-and explicit ALT+F12 disk boot. The USB-floppy code and deferred enumeration
-build are included; the lab run did not enumerate a physical USB floppy, so
-actual USB-media read/write verification remains pending. See
+and explicit ALT+F12 disk boot. The TEAC USB floppy now enumerates as `ufd1`;
+boot completes without hanging and no readable media is handled safely. Actual
+USB media read/write with a known-good inserted disk remains pending. See
 `hardware/README.md` for UART and image checksums.
 
 CM4S passed: BASIC (no media), cartridge boot, MSX1 and MSX2 disk boot,

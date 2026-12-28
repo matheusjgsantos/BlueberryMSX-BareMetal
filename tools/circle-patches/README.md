@@ -13,7 +13,14 @@ short-only file following an orphaned LFN chain can be skipped by FileOpen.
 after the CM4S DWC2 patch when used). It prevents Circle's USB floppy driver
 from probing media during USB enumeration. Some CBI floppy drives block their
 control endpoint when a disk is inserted; the emulator probes and copies the
-media only after the MSX machine is initialized, avoiding a boot hang.
+media only after the MSX machine is initialized, avoiding a boot hang. Media
+reads/writes are single-attempt with a bounded readiness poll and a 3 s timeout
+on the CBI interrupt-status transfer, so a stalled or not-ready drive cannot
+wedge boot.
+
+`blueberrymsx-usb-bot-defer.patch` applies the same deferred-enumeration and
+single-attempt I/O policy to Circle's bulk-only USB mass-storage driver, which
+many USB floppy drives use (`int8-6-50`, registered as `umsd1`).
 
 Apply it to a fresh checkout before building the emulator:
 
@@ -26,6 +33,8 @@ git -C "$HOME/src/circle" apply \
     /path/to/BlueberryMSX-BareMetal/tools/circle-patches/blueberrymsx-fat-lfn-fix.patch
 git -C "$HOME/src/circle" apply \
     /path/to/BlueberryMSX-BareMetal/tools/circle-patches/blueberrymsx-usb-floppy-defer.patch
+git -C "$HOME/src/circle" apply \
+    /path/to/BlueberryMSX-BareMetal/tools/circle-patches/blueberrymsx-usb-bot-defer.patch
 ```
 
 Then configure/build Circle and the app with `CIRCLE="$HOME/src/circle"` and

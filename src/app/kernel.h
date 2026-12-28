@@ -17,7 +17,6 @@
 #include <circle/logger.h>
 #include <circle/usb/usbhcidevice.h>
 #include <circle/usb/usbkeyboard.h>
-#include <circle/usb/usbfloppydevice.h>
 #include <circle/usb/usbserial.h>
 #include <circle/usb/gadget/usbcdcgadget.h>
 #include <circle/sched/scheduler.h>
@@ -426,7 +425,9 @@ private:
 	CVCHIQDevice	m_VCHIQ;
 	CUSBHCIDevice	*m_pUSBController;
 	CUSBKeyboardDevice * volatile m_pKeyboard;
-	CUSBFloppyDiskDevice *m_pUsbFloppy;
+	// CBI floppy (ufd1) or bulk-only mass storage (umsd1); both are CDevice
+	// block devices with virtual Read/Write/Seek.
+	CDevice *m_pUsbFloppy;
 	boolean m_bUsbFloppyActive;
 	CLogger		m_Logger;
 	CScheduler	m_Scheduler;

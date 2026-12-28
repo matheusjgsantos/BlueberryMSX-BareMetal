@@ -1,0 +1,173 @@
+diff --git a/lib/usb/usbmassdevice.cpp b/lib/usb/usbmassdevice.cpp
+index cce11774..c57e2f33 100644
+--- a/lib/usb/usbmassdevice.cpp
++++ b/lib/usb/usbmassdevice.cpp
+@@ -311,86 +311,13 @@ boolean CUSBBulkOnlyMassStorageDevice::Configure (void)
+ 		return FALSE;
+ 	}
+ 
+-	unsigned nTries = 100;
+-	while (--nTries)
+-	{
+-		CTimer::Get ()->MsDelay (100);
+-
+-		TSCSITestUnitReady SCSITestUnitReady;
+-		SCSITestUnitReady.OperationCode = SCSI_OP_TEST_UNIT_READY;
+-		SCSITestUnitReady.Reserved	= 0;
+-		SCSITestUnitReady.Control	= SCSI_CONTROL;
+-
+-		if (Command (&SCSITestUnitReady, sizeof SCSITestUnitReady, 0, 0, FALSE) >= 0)
+-		{
+-			break;
+-		}
+-
+-		TSCSIRequestSense SCSIRequestSense;
+-		SCSIRequestSense.OperationCode	  = SCSI_REQUEST_SENSE;
+-		SCSIRequestSense.DescriptorFormat = 0;
+-		SCSIRequestSense.Reserved1	  = 0;
+-		SCSIRequestSense.Reserved2	  = 0;
+-		SCSIRequestSense.AllocationLength = sizeof (TSCSIRequestSenseResponse7x);
+-		SCSIRequestSense.Control	  = SCSI_CONTROL;
+-
+-		TSCSIRequestSenseResponse7x SCSIRequestSenseResponse7x;
+-		if (Command (&SCSIRequestSense, sizeof SCSIRequestSense,
+-			     &SCSIRequestSenseResponse7x, sizeof SCSIRequestSenseResponse7x,
+-			     TRUE) < 0)
+-		{
+-			CLogger::Get ()->Write (FromUmsd, LogError, "Request sense failed");
+-
+-			return FALSE;
+-		}
+-	}
+-
+-	if (nTries == 0)
+-	{
+-		CLogger::Get ()->Write (FromUmsd, LogError, "Unit is not ready");
+-
+-		return FALSE;
+-	}
+-
+-	TSCSIReadCapacity10 SCSIReadCapacity;
+-	SCSIReadCapacity.OperationCode		= SCSI_OP_READ_CAPACITY10;
+-	SCSIReadCapacity.Obsolete		= 0;
+-	SCSIReadCapacity.Reserved1		= 0;
+-	SCSIReadCapacity.LogicalBlockAddress	= 0;
+-	SCSIReadCapacity.Reserved2		= 0;
+-	SCSIReadCapacity.PartialMediumIndicator	= 0;
+-	SCSIReadCapacity.Reserved3		= 0;
+-	SCSIReadCapacity.Control		= SCSI_CONTROL;
+-
+-	TSCSIReadCapacityResponse SCSIReadCapacityResponse;
+-	if (Command (&SCSIReadCapacity, sizeof SCSIReadCapacity,
+-		     &SCSIReadCapacityResponse, sizeof SCSIReadCapacityResponse,
+-		     TRUE) != (int) sizeof SCSIReadCapacityResponse)
+-	{
+-		CLogger::Get ()->Write (FromUmsd, LogError, "Read capacity failed");
+-
+-		return FALSE;
+-	}
+-
+-	unsigned nBlockSize = le2be32 (SCSIReadCapacityResponse.BlockLengthInBytes);
+-	if (nBlockSize != UMSD_BLOCK_SIZE)
+-	{
+-		CLogger::Get ()->Write (FromUmsd, LogError, "Unsupported block size: %u", nBlockSize);
+-
+-		return FALSE;
+-	}
+-
+-	m_nBlockCount = le2be32 (SCSIReadCapacityResponse.ReturnedLogicalBlockAddress);
+-	if (m_nBlockCount == (u32) -1)
+-	{
+-		CLogger::Get ()->Write (FromUmsd, LogError, "Unsupported disk size > 2TB");
+-
+-		return FALSE;
+-	}
+-
+-	m_nBlockCount++;
+-
+-	CLogger::Get ()->Write (FromUmsd, LogDebug, "Capacity is %u MByte", m_nBlockCount / (0x100000 / UMSD_BLOCK_SIZE));
++	// Defer media readiness, capacity and partition probing until
++	// Read()/Write(). Some USB floppy drives stall the control endpoint while
++	// media is present; the stock 100x100ms TestUnitReady loop, ReadCapacity
++	// and partition-table reads here can hang emulator boot during USB
++	// enumeration. Register with the common 1.44 MiB floppy geometry; the app
++	// stops reading at the first failed block.
++	m_nBlockCount = 2880;
+ 
+ 	unsigned nDeviceNumber = s_DeviceNumberPool.AllocateNumber (FALSE);
+ 	if (nDeviceNumber == CNumberPool::Invalid)
+@@ -406,17 +333,6 @@ boolean CUSBBulkOnlyMassStorageDevice::Configure (void)
+ 	CString DeviceName;
+ 	DeviceName.Format ("umsd%u", m_nDeviceNumber);
+ 
+-	assert (m_pPartitionManager == 0);
+-	m_pPartitionManager = new CPartitionManager (this, DeviceName);
+-	assert (m_pPartitionManager != 0);
+-	if (!m_pPartitionManager->Initialize ())
+-	{
+-		s_DeviceNumberPool.FreeNumber (m_nDeviceNumber);
+-		m_nDeviceNumber = 0;
+-
+-		return FALSE;
+-	}
+-
+ 	CDeviceNameService::Get ()->AddDevice (DeviceName, this, TRUE);
+ 	
+ 	return TRUE;
+@@ -424,52 +340,14 @@ boolean CUSBBulkOnlyMassStorageDevice::Configure (void)
+ 
+ int CUSBBulkOnlyMassStorageDevice::Read (void *pBuffer, size_t nCount)
+ {
+-	unsigned nTries = MAX_TRIES;
+-
+-	int nResult;
+-
+-	do
+-	{
+-		nResult = TryRead (pBuffer, nCount);
+-
+-		if (nResult != (int) nCount)
+-		{
+-			int nStatus = Reset ();
+-			if (nStatus != 0)
+-			{
+-				return nStatus;
+-			}
+-		}
+-	}
+-	while (   nResult != (int) nCount
+-	       && --nTries > 0);
+-
+-	return nResult;
++	// Single attempt: a failed media read must not enter the retry/reset
++	// path here, which can block on a stalled transfer and wedge boot.
++	return TryRead (pBuffer, nCount);
+ }
+ 
+ int CUSBBulkOnlyMassStorageDevice::Write (const void *pBuffer, size_t nCount)
+ {
+-	unsigned nTries = MAX_TRIES;
+-
+-	int nResult;
+-
+-	do
+-	{
+-		nResult = TryWrite (pBuffer, nCount);
+-
+-		if (nResult != (int) nCount)
+-		{
+-			int nStatus = Reset ();
+-			if (nStatus != 0)
+-			{
+-				return nStatus;
+-			}
+-		}
+-	}
+-	while (   nResult != (int) nCount
+-	       && --nTries > 0);
+-
+-	return nResult;
++	return TryWrite (pBuffer, nCount);
+ }
+ 
+ u64 CUSBBulkOnlyMassStorageDevice::Seek (u64 ullOffset)

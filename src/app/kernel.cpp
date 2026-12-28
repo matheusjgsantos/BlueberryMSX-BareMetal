@@ -326,14 +326,19 @@ boolean CKernel::LoadUsbFloppyDisk (void)
 
 	m_pUsbFloppy->Seek (0);
 	unsigned nSize = 0;
+	// USB floppy drives need time to spin up after enumeration; reading the
+	// first sector too early makes the CBI transport fail and retry.
+	CTimer::Get ()->MsDelay (2000);
 	while (nSize < nMax)
 	{
-		int n = m_pUsbFloppy->Read (pImage + nSize, 512);
-		if (n != 512)
+		// All standard floppy sizes are multiples of 8 KiB; larger transfers
+		// keep the per-sector CBI/BOT command overhead reasonable.
+		int n = m_pUsbFloppy->Read (pImage + nSize, 8192);
+		if (n != 8192)
 		{
 			break;
 		}
-		nSize += 512;
+		nSize += 8192;
 	}
 
 	if (nSize != 360u * 1024u && nSize != 720u * 1024u &&
@@ -391,12 +396,14 @@ void CKernel::FlushDisk (void)
 		m_pUsbFloppy->Seek (0);
 		while (nWritten < nSize)
 		{
-			int n = m_pUsbFloppy->Write (pImage + nWritten, 512);
-			if (n != 512)
+			unsigned nChunk = nSize - nWritten >= 8192
+					? 8192 : nSize - nWritten;
+			int n = m_pUsbFloppy->Write (pImage + nWritten, nChunk);
+			if (n != (int) nChunk)
 			{
 				break;
 			}
-			nWritten += 512;
+			nWritten += nChunk;
 		}
 	}
 	else
@@ -1770,15 +1777,27 @@ void CKernel::DetectUsbFloppy (void)
 		return;
 	}
 
-	CDevice *pDevice = m_DeviceNameService.GetDevice ("ufd1", FALSE);
+	// Floppy/mass-storage devices register as block devices (bBlockDevice
+	// TRUE); GetDevice filters on that flag, so query with TRUE.
+	CDevice *pDevice = m_DeviceNameService.GetDevice ("ufd1", TRUE);
+	const char *pName = "ufd1";
 	if (pDevice == 0)
 	{
-		LogLine ("USB FLOPPY: ufd1 not present after USB scan");
+		// Most USB floppy drives present as bulk-only mass storage (BOT),
+		// not the CBI transport; Circle registers those as umsd1.
+		pDevice = m_DeviceNameService.GetDevice ("umsd1", TRUE);
+		pName = "umsd1";
+	}
+	if (pDevice == 0)
+	{
+		LogLine ("USB FLOPPY: no ufd1/umsd1 after USB scan");
 		return;
 	}
 
-	m_pUsbFloppy = (CUSBFloppyDiskDevice *) pDevice;
-	LogLine ("USB FLOPPY: detected; probing media after boot");
+	m_pUsbFloppy = pDevice;
+	char sDet[64];
+	snprintf (sDet, sizeof sDet, "USB FLOPPY: detected %s; probing media", pName);
+	LogLine (sDet);
 	if (!LoadUsbFloppyDisk ())
 	{
 		m_pUsbFloppy = 0;
