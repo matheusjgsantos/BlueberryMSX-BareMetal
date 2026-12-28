@@ -1,0 +1,35 @@
+# Generic external HDMI monitor configuration.
+#
+# HDMI output mode, hotplug, drive strength, boost and overscan are left at
+# firmware/monitor defaults so the Pi can negotiate the display's preferred
+# mode through EDID. The application uses its built-in 800x480 framebuffer
+# and 4:3 letterbox; no framebuffer size is forced here.
+#
+# The lab HD31 capture profile remains tools/hwlab/uart-dev/ because HD31
+# needs a fixed 640x480 timing for reliable capture.
+
+[pi02]
+kernel=msx-pi3.img
+
+[pi3]
+kernel=msx-pi3.img
+
+[pi4]
+kernel=msx-pi4.img
+armstub=armstub7-rpi4.bin
+max_framebuffers=2
+
+[cm4]
+kernel=msx-pi4.img
+otg_mode=1
+
+[all]
+arm_64bit=0
+initial_turbo=1
+disable_splash=1
+
+# Display selection (dt-blob.bin must remain installed for DSI):
+#   ignore_lcd=0 -> DSI
+#   ignore_lcd=1 -> HDMI
+ignore_lcd=0
+hdmi_force_hotplug=1

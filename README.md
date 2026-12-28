@@ -101,6 +101,9 @@ sudo cp -a release/v1.0/BIOS /mnt/msx-data/
 `msx-pi4.img` on Pi 4 and Pi 400. `msx.img` is the Pi 3 compatibility alias.
 For a CM4S, replace `msx-pi4.img` with the DWC2 image built according to
 `tools/hwlab/cm4s-dwc2/README.md`; it uses the same destination filename.
+For a 15-pin DSI panel, keep the DSI `dt-blob.bin` installed and select DSI
+or HDMI with `ignore_lcd` in `config.txt`; see
+`tools/hwlab/dsi-display/README.md`.
 
 For a development image built from this branch, copy the image you produced
 in place of the corresponding release image (see **Build both Pi targets**
@@ -246,7 +249,9 @@ supported board family and record the result:
 For each board, check boot/C-BIOS, video modes (including 192/212 and
 256/512 where applicable), USB input, SD ROM loading, audio, reset and
 ALT+F10 capture. Keep the generic EDID display profile for normal monitors;
-the fixed 640x480 profile is only for the HD31 lab capture device.
+the fixed 640x480 profile is only for the HD31 lab capture device. For DSI
+panels, use the `ignore_lcd` display selector documented in
+`tools/hwlab/dsi-display/README.md`; do not move `dt-blob.bin` between boots.
 
 ## Configuration and controls
 

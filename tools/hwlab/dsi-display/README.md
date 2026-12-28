@@ -50,6 +50,35 @@ label. A non-official DSI panel may need a different firmware display driver;
 a dt-blob only changes pin/port selection and cannot add support for an
 unknown panel.
 
+
+## Selecting DSI vs HDMI without moving dt-blob.bin
+
+Keep the DSI-enabled `dt-blob.bin` installed and use `config.txt` to choose the
+active display:
+
+```ini
+# DSI
+ignore_lcd=0
+# For HDMI, change the value above to 1:
+# ignore_lcd=1
+hdmi_force_hotplug=1
+```
+
+Only the `ignore_lcd` value needs to change; reboot after editing. `ignore_lcd`
+controls DSI/LCD detection, while `hdmi_force_hotplug` keeps the HDMI output
+active when the DSI panel is ignored. Do not use `disable_touchscreen` for
+this: it only disables touch input.
+
+Ready-made full profiles are provided:
+
+- `config-dsi.txt` - generic EDID settings plus `ignore_lcd=0`.
+- `config-hdmi.txt` - generic EDID settings plus `ignore_lcd=1`.
+
+Copy one over `config.txt`, or just change the line in the existing file.
+Both display choices were hardware-verified on the CM4S with the same
+`dt-blob.bin` present. CM3 uses the same firmware setting; test it separately
+before relying on it.
+
 ## Rebuild
 
 With `dtc` installed:
