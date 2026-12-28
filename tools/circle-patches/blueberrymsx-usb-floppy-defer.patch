@@ -1,5 +1,5 @@
 diff --git a/lib/usb/usbfloppydevice.cpp b/lib/usb/usbfloppydevice.cpp
-index eb3158cd..e5c236b1 100644
+index eb3158cd..6a1c1a14 100644
 --- a/lib/usb/usbfloppydevice.cpp
 +++ b/lib/usb/usbfloppydevice.cpp
 @@ -36,6 +36,11 @@
@@ -141,7 +141,15 @@ index eb3158cd..e5c236b1 100644
  }
  
  u64 CUSBFloppyDiskDevice::Seek (u64 ullOffset)
-@@ -468,36 +395,11 @@ int CUSBFloppyDiskDevice::WaitUnitReady (void)
+@@ -457,6 +384,7 @@ u64 CUSBFloppyDiskDevice::GetSize (void) const
+ int CUSBFloppyDiskDevice::WaitUnitReady (void)
+ {
+ 	unsigned nTicks = CTimer::Get ()->GetTicks ();
++	unsigned nNoMedia = 0;
+ 	while (CTimer::Get ()->GetTicks () - nTicks < 4*HZ)
+ 	{
+ 		TSCSITestUnitReady SCSITestUnitReady;
+@@ -468,36 +396,51 @@ int CUSBFloppyDiskDevice::WaitUnitReady (void)
  			return 0;
  		}
  
@@ -156,34 +164,61 @@ index eb3158cd..e5c236b1 100644
 -		// TODO: Send CLEAR_TT_BUFFER for EP0 to the hub, this device is connected to.
 -#endif
 -
--		TSCSIRequestSense SCSIRequestSense;
--		memset (&SCSIRequestSense, 0, sizeof SCSIRequestSense);
--		SCSIRequestSense.OperationCode = SCSI_REQUEST_SENSE;
--		SCSIRequestSense.AllocationLength = sizeof (TSCSIRequestSenseResponse);
--
++		// Clear a power-on/media-change unit attention before giving up.
+ 		TSCSIRequestSense SCSIRequestSense;
+ 		memset (&SCSIRequestSense, 0, sizeof SCSIRequestSense);
+ 		SCSIRequestSense.OperationCode = SCSI_REQUEST_SENSE;
+ 		SCSIRequestSense.AllocationLength = sizeof (TSCSIRequestSenseResponse);
+ 
 -		TSCSIRequestSenseResponse SCSIRequestSenseResponse;
--		if (Command (&SCSIRequestSense, sizeof SCSIRequestSense,
++		TSCSIRequestSenseResponse Sense;
+ 		if (Command (&SCSIRequestSense, sizeof SCSIRequestSense,
 -			     &SCSIRequestSenseResponse, sizeof SCSIRequestSenseResponse,
 -			     TRUE) < 0)
--		{
--			LOGERR ("Request sense failed");
++			     &Sense, sizeof Sense, TRUE) < 0)
+ 		{
+ 			LOGERR ("Request sense failed");
 -
--			return -1;
--		}
--
+ 			return -1;
+ 		}
+ 
 -		if (SCSIRequestSenseResponse.SenseKey == SCSI_SENSE_KEY_NOT_READY)
--		{
++		LOGERR ("Sense key 0x%X, ASC 0x%X", (unsigned) Sense.SenseKey,
++			(unsigned) Sense.AdditionalSenseCode);
++
++		if (Sense.SenseKey == 0x06)
+ 		{
 -			break;
--		}
-+		// Do not issue Request Sense here: a not-ready CBI device can leave
-+		// the control status stage pending indefinitely. The interrupt
-+		// status transfer of the TUR command is bounded by the timeout set
-+		// in Command().
-+		CTimer::Get ()->MsDelay (100);
++			// Unit attention after a media change: start the motor so
++			// the drive can detect and spin up the inserted disk.
++			u8 StartCmd[12];
++			memset (StartCmd, 0, sizeof StartCmd);
++			StartCmd[0] = 0x1B;  // START STOP UNIT
++			StartCmd[4] = 0x01;  // START
++			(void) Command (StartCmd, sizeof StartCmd, 0, 0, FALSE);
++			CTimer::Get ()->MsDelay (1000);
+ 		}
++
++		if (   Sense.SenseKey == SCSI_SENSE_KEY_NOT_READY
++		    && Sense.AdditionalSenseCode == 0x3A)
++		{
++			// Medium not present: retry a few times at a low rate so the
++			// drive is not polled continuously, then give up cleanly.
++			if (++nNoMedia >= 3)
++			{
++				break;
++			}
++		}
++		else
++		{
++			nNoMedia = 0;
++		}
++
++		CTimer::Get ()->MsDelay (500);
  	}
  
  	LOGERR ("Unit is not ready");
-@@ -640,7 +542,8 @@ int CUSBFloppyDiskDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
+@@ -640,7 +583,8 @@ int CUSBFloppyDiskDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
  		DMA_BUFFER (u8, Status, 2);
  
  		assert (m_pEndpointInterrupt != 0);

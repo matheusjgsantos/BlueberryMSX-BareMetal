@@ -1,8 +1,8 @@
 # C-BIOS 0.38 hardware verification (2026-12-28)
 
 Board: Waveshare Compute Module 4S, CM4S DWC2 image
-`msx-pi4-cm4s-dwc2.img` (641,376 bytes,
-SHA-256 `da2a74144eec1ca64f46302250aefdd9962e3a68b19d5506c09c70865a04d064`).
+`msx-pi4-cm4s-dwc2.img` (641,696 bytes,
+SHA-256 `c6e6340153af426f242169b7dfc0c9c5c0b81ccae048f7a7b478fd1ddd0950a7`).
 The BIOS payload was installed from `bios/cbios-0.38/`; `cbios_disk.rom`
 readback matched SHA-256 `51e8553c7f624cffe54d6ab203e821ac507b19d84c0ba70a4eeec87687e67095`.
 
@@ -20,9 +20,11 @@ also pass against the 0.38 payload. The full host log is
 The USB floppy build was tested with the TEAC drive attached to the Waveshare
 USB host port. Serial enumeration showed `usbdev1-5: Device ven644-0`,
 `Product: TEACV0.0`, `Interface int8-4-0`, and `ufd: Capacity is 1440 KBytes`.
-The app now finds the device as a block device (`ufd1`, TRUE) and logs
-`USB FLOPPY: detected ufd1; probing media`. Boot completes to BASIC without
-hanging. With no readable disk in the drive the app logs
-`USB FLOPPY: no readable standard floppy media (drive A empty)` and leaves the
-emulated drive empty; this replaces the previous boot-time hang. Media
-read/write with a known-good inserted disk remains to be verified.
+The app finds the device as a block device (`ufd1`, TRUE) and logs
+`USB FLOPPY: detected ufd1; probing media`. The driver clears the media-change
+unit attention (`Sense key 0x6, ASC 0x28`), issues START STOP UNIT, then polls
+a few times at a low rate instead of continuously retrying (which had made the
+drive click). The TEAC reports `Sense key 0x2, ASC 0x3A` (medium not present),
+so drive A remains empty and boot completes without hanging. A known-good,
+seated disk that the drive recognizes is still needed to verify A: adoption
+and USB read/write. `PING`/`STATUS` pass after the probe.
