@@ -22,6 +22,11 @@ wedge boot.
 single-attempt I/O policy to Circle's bulk-only USB mass-storage driver, which
 many USB floppy drives use (`int8-6-50`, registered as `umsd1`).
 
+`blueberrymsx-dwhci-timeout.patch` adds a bounded wait for DWHCI blocking
+transfers. It is required by the floppy patches: a stalled control/data
+transfer now aborts after 3 s instead of spinning forever, including when
+`USE_USB_SOF_INTR` is enabled.
+
 Apply it to a fresh checkout before building the emulator:
 
 ```sh
@@ -35,6 +40,8 @@ git -C "$HOME/src/circle" apply \
     /path/to/BlueberryMSX-BareMetal/tools/circle-patches/blueberrymsx-usb-floppy-defer.patch
 git -C "$HOME/src/circle" apply \
     /path/to/BlueberryMSX-BareMetal/tools/circle-patches/blueberrymsx-usb-bot-defer.patch
+git -C "$HOME/src/circle" apply \
+    /path/to/BlueberryMSX-BareMetal/tools/circle-patches/blueberrymsx-dwhci-timeout.patch
 ```
 
 Then configure/build Circle and the app with `CIRCLE="$HOME/src/circle"` and

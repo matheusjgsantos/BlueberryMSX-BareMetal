@@ -1,8 +1,18 @@
 diff --git a/lib/usb/usbmassdevice.cpp b/lib/usb/usbmassdevice.cpp
-index cce11774..bf174ab8 100644
+index cce11774..ec09e1cf 100644
 --- a/lib/usb/usbmassdevice.cpp
 +++ b/lib/usb/usbmassdevice.cpp
-@@ -311,86 +311,13 @@ boolean CUSBBulkOnlyMassStorageDevice::Configure (void)
+@@ -30,6 +30,9 @@
+ 
+ #define MAX_TRIES	8				// max. read / write attempts
+ 
++// Bound all waits so a stalled mass-storage device cannot wedge boot forever.
++#define MASS_TRANSFER_TIMEOUT_MS	3000
++
+ // USB Mass Storage Bulk-Only Transport
+ 
+ // Class-specific requests
+@@ -311,86 +314,13 @@ boolean CUSBBulkOnlyMassStorageDevice::Configure (void)
  		return FALSE;
  	}
  
@@ -96,7 +106,7 @@ index cce11774..bf174ab8 100644
  
  	unsigned nDeviceNumber = s_DeviceNumberPool.AllocateNumber (FALSE);
  	if (nDeviceNumber == CNumberPool::Invalid)
-@@ -406,17 +333,6 @@ boolean CUSBBulkOnlyMassStorageDevice::Configure (void)
+@@ -406,17 +336,6 @@ boolean CUSBBulkOnlyMassStorageDevice::Configure (void)
  	CString DeviceName;
  	DeviceName.Format ("umsd%u", m_nDeviceNumber);
  
@@ -114,7 +124,7 @@ index cce11774..bf174ab8 100644
  	CDeviceNameService::Get ()->AddDevice (DeviceName, this, TRUE);
  	
  	return TRUE;
-@@ -424,52 +340,14 @@ boolean CUSBBulkOnlyMassStorageDevice::Configure (void)
+@@ -424,52 +343,14 @@ boolean CUSBBulkOnlyMassStorageDevice::Configure (void)
  
  int CUSBBulkOnlyMassStorageDevice::Read (void *pBuffer, size_t nCount)
  {
@@ -171,3 +181,66 @@ index cce11774..bf174ab8 100644
  }
  
  u64 CUSBBulkOnlyMassStorageDevice::Seek (u64 ullOffset)
+@@ -589,7 +470,7 @@ int CUSBBulkOnlyMassStorageDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
+ 	CUSBHostController *pHost = GetHost ();
+ 	assert (pHost != 0);
+ 
+-	if (pHost->Transfer (m_pEndpointOut, pCBW, sizeof *pCBW) < 0)
++	if (pHost->Transfer (m_pEndpointOut, pCBW, sizeof *pCBW, MASS_TRANSFER_TIMEOUT_MS) < 0)
+ 	{
+ 		CLogger::Get ()->Write (FromUmsd, LogError, "CBW transfer failed");
+ 
+@@ -615,7 +496,7 @@ int CUSBBulkOnlyMassStorageDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
+ 		}
+ 
+ 		nResult = pHost->Transfer (bIn ? m_pEndpointIn : m_pEndpointOut,
+-					   pDMABuffer != 0 ? pDMABuffer : pBuffer, nBufLen);
++					   pDMABuffer != 0 ? pDMABuffer : pBuffer, nBufLen, MASS_TRANSFER_TIMEOUT_MS);
+ 		if (nResult < 0)
+ 		{
+ 			CLogger::Get ()->Write (FromUmsd, LogError, "Data transfer failed");
+@@ -639,7 +520,7 @@ int CUSBBulkOnlyMassStorageDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
+ 	DMA_BUFFER (u8, CSWBuffer, sizeof (TCSW));
+ 	TCSW *pCSW = (TCSW *) CSWBuffer;
+ 
+-	if (pHost->Transfer (m_pEndpointIn, pCSW, sizeof *pCSW) != (int) sizeof *pCSW)
++	if (pHost->Transfer (m_pEndpointIn, pCSW, sizeof *pCSW, MASS_TRANSFER_TIMEOUT_MS) != (int) sizeof *pCSW)
+ 	{
+ 		CLogger::Get ()->Write (FromUmsd, LogError, "CSW transfer failed");
+ 
+@@ -656,7 +537,7 @@ int CUSBBulkOnlyMassStorageDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
+ 
+ 		m_pEndpointIn->ResetPID ();
+ 
+-		if (pHost->Transfer (m_pEndpointIn, pCSW, sizeof *pCSW) != (int) sizeof *pCSW)
++		if (pHost->Transfer (m_pEndpointIn, pCSW, sizeof *pCSW, MASS_TRANSFER_TIMEOUT_MS) != (int) sizeof *pCSW)
+ 		{
+ 			CLogger::Get ()->Write (FromUmsd, LogError, "CSW transfer failed twice");
+ 
+@@ -700,7 +581,7 @@ int CUSBBulkOnlyMassStorageDevice::Reset (void)
+ 	
+ 	if (pHost->ControlMessage (GetEndpoint0 (),
+ 				   REQUEST_CLASS | REQUEST_TO_INTERFACE | REQUEST_OUT,
+-				   BULK_ONLY_MASS_STORAGE_RESET, 0, GetInterfaceNumber (), 0, 0) < 0)
++				   BULK_ONLY_MASS_STORAGE_RESET, 0, GetInterfaceNumber (), 0, 0, MASS_TRANSFER_TIMEOUT_MS) < 0)
+ 	{
+ 		CLogger::Get ()->Write (FromUmsd, LogDebug, "Cannot reset device");
+ 
+@@ -711,7 +592,7 @@ int CUSBBulkOnlyMassStorageDevice::Reset (void)
+ 
+ 	if (pHost->ControlMessage (GetEndpoint0 (),
+ 				   REQUEST_TO_ENDPOINT | REQUEST_OUT, CLEAR_FEATURE,
+-				   ENDPOINT_HALT, m_pEndpointIn->GetNumber () | 0x80, 0, 0) < 0)
++				   ENDPOINT_HALT, m_pEndpointIn->GetNumber () | 0x80, 0, 0, MASS_TRANSFER_TIMEOUT_MS) < 0)
+ 	{
+ 		CLogger::Get ()->Write (FromUmsd, LogDebug, "Cannot clear halt on endpoint IN");
+ 
+@@ -720,7 +601,7 @@ int CUSBBulkOnlyMassStorageDevice::Reset (void)
+ 
+ 	if (pHost->ControlMessage (GetEndpoint0 (),
+ 				   REQUEST_TO_ENDPOINT | REQUEST_OUT, CLEAR_FEATURE,
+-				   ENDPOINT_HALT, m_pEndpointOut->GetNumber (), 0, 0) < 0)
++				   ENDPOINT_HALT, m_pEndpointOut->GetNumber (), 0, 0, MASS_TRANSFER_TIMEOUT_MS) < 0)
+ 	{
+ 		CLogger::Get ()->Write (FromUmsd, LogDebug, "Cannot clear halt on endpoint OUT");
+ 

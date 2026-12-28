@@ -326,16 +326,20 @@ boolean CKernel::LoadUsbFloppyDisk (void)
 
 	m_pUsbFloppy->Seek (0);
 	unsigned nSize = 0;
+	// USB floppy media can take several seconds to become ready after
+	// enumeration/media insertion (the Linux host shows a capacity-change
+	// window). Give it time before the first read.
+	CTimer::Get ()->MsDelay (2000);
 	while (nSize < nMax)
 	{
-		// All standard floppy sizes are multiples of 8 KiB; larger transfers
-		// keep the per-sector CBI/BOT command overhead reasonable.
-		int n = m_pUsbFloppy->Read (pImage + nSize, 8192);
-		if (n != 8192)
+		// Match the host's multi-sector READ(10) pattern; 4 KiB divides
+		// all standard MSX floppy sizes.
+		int n = m_pUsbFloppy->Read (pImage + nSize, 4096);
+		if (n != 4096)
 		{
 			break;
 		}
-		nSize += 8192;
+		nSize += 4096;
 	}
 
 	if (nSize != 360u * 1024u && nSize != 720u * 1024u)
@@ -392,8 +396,8 @@ void CKernel::FlushDisk (void)
 		m_pUsbFloppy->Seek (0);
 		while (nWritten < nSize)
 		{
-			unsigned nChunk = nSize - nWritten >= 8192
-					? 8192 : nSize - nWritten;
+			unsigned nChunk = nSize - nWritten >= 4096
+					? 4096 : nSize - nWritten;
 			int n = m_pUsbFloppy->Write (pImage + nWritten, nChunk);
 			if (n != (int) nChunk)
 			{

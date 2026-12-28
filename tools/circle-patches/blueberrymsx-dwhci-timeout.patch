@@ -1,0 +1,204 @@
+diff --git a/include/circle/usb/dwhcidevice.h b/include/circle/usb/dwhcidevice.h
+index 6d28059f..c7e40326 100644
+--- a/include/circle/usb/dwhcidevice.h
++++ b/include/circle/usb/dwhcidevice.h
+@@ -81,6 +81,7 @@ private:
+ 
+ 	boolean TransferStage (CUSBRequest *pURB, boolean bIn, boolean bStatusStage,
+ 			       unsigned nTimeoutMs = USB_TIMEOUT_NONE);
++	boolean AbortTransfer (unsigned nWaitBlock, CUSBRequest *pURB);
+ 	static void CompletionRoutine (CUSBRequest *pURB, void *pParam, void *pContext);
+ 
+ 	boolean TransferStageAsync (CUSBRequest *pURB, boolean bIn, boolean bStatusStage,
+diff --git a/include/circle/usb/usbhostcontroller.h b/include/circle/usb/usbhostcontroller.h
+index 71c52395..c6e882da 100644
+--- a/include/circle/usb/usbhostcontroller.h
++++ b/include/circle/usb/usbhostcontroller.h
+@@ -56,7 +56,8 @@ public:
+ 	// returns resulting length or < 0 on failure
+ 	int ControlMessage (CUSBEndpoint *pEndpoint,
+ 			    u8 ucRequestType, u8 ucRequest, u16 usValue, u16 usIndex,
+-			    void *pData, u16 usDataSize);
++			    void *pData, u16 usDataSize,
++			    unsigned nTimeoutMs = USB_TIMEOUT_NONE);
+ 
+ 	// returns resulting length or < 0 on failure
+ 	int Transfer (CUSBEndpoint *pEndpoint, void *pBuffer, unsigned nBufSize,
+diff --git a/lib/usb/dwhcidevice.cpp b/lib/usb/dwhcidevice.cpp
+index 52be187d..b412be7f 100644
+--- a/lib/usb/dwhcidevice.cpp
++++ b/lib/usb/dwhcidevice.cpp
+@@ -246,8 +246,6 @@ boolean CDWHCIDevice::SubmitBlockingRequest (CUSBRequest *pURB, unsigned nTimeou
+ 	
+ 	if (pURB->GetEndpoint ()->GetType () == EndpointTypeControl)
+ 	{
+-		assert (nTimeoutMs == USB_TIMEOUT_NONE);
+-
+ 		TSetupData *pSetup = pURB->GetSetupData ();
+ 		assert (pSetup != 0);
+ 
+@@ -255,9 +253,9 @@ boolean CDWHCIDevice::SubmitBlockingRequest (CUSBRequest *pURB, unsigned nTimeou
+ 		{
+ 			assert (pURB->GetBufLen () > 0);
+ 			
+-			if (   !TransferStage (pURB, FALSE, FALSE)
+-			    || !TransferStage (pURB, TRUE,  FALSE)
+-			    || !TransferStage (pURB, FALSE, TRUE))
++			if (   !TransferStage (pURB, FALSE, FALSE, nTimeoutMs)
++			    || !TransferStage (pURB, TRUE,  FALSE, nTimeoutMs)
++			    || !TransferStage (pURB, FALSE, TRUE, nTimeoutMs))
+ 			{
+ 				return FALSE;
+ 			}
+@@ -266,17 +264,17 @@ boolean CDWHCIDevice::SubmitBlockingRequest (CUSBRequest *pURB, unsigned nTimeou
+ 		{
+ 			if (pURB->GetBufLen () == 0)
+ 			{
+-				if (   !TransferStage (pURB, FALSE, FALSE)
+-				    || !TransferStage (pURB, TRUE,  TRUE))
++				if (   !TransferStage (pURB, FALSE, FALSE, nTimeoutMs)
++				    || !TransferStage (pURB, TRUE,  TRUE, nTimeoutMs))
+ 				{
+ 					return FALSE;
+ 				}
+ 			}
+ 			else
+ 			{
+-				if (   !TransferStage (pURB, FALSE, FALSE)
+-				    || !TransferStage (pURB, FALSE, FALSE)
+-				    || !TransferStage (pURB, TRUE,  TRUE))
++				if (   !TransferStage (pURB, FALSE, FALSE, nTimeoutMs)
++				    || !TransferStage (pURB, FALSE, FALSE, nTimeoutMs)
++				    || !TransferStage (pURB, TRUE,  TRUE, nTimeoutMs))
+ 				{
+ 					return FALSE;
+ 				}
+@@ -731,8 +729,22 @@ boolean CDWHCIDevice::TransferStage (CUSBRequest *pURB, boolean bIn, boolean bSt
+ 		return FALSE;
+ 	}
+ 
++	unsigned nStart = CTimer::Get ()->GetTicks ();
++	unsigned nTimeoutHZ = nTimeoutMs != USB_TIMEOUT_NONE
++			    ? MSEC2HZ (nTimeoutMs) : 0;
+ 	while (m_bWaiting[nWaitBlock])
+ 	{
++		if (   nTimeoutHZ != 0
++		    && CTimer::Get ()->GetTicks () - nStart >= nTimeoutHZ)
++		{
++			// Abort the active channel. In SOF mode the transaction may
++			// still be queued; it is started from the SOF interrupt and
++			// will be found on the next pass.
++			if (AbortTransfer (nWaitBlock, pURB))
++			{
++				break;
++			}
++		}
+ #ifdef NO_BUSY_WAIT
+ 		CScheduler::Get ()->Yield ();
+ #endif
+@@ -743,6 +755,69 @@ boolean CDWHCIDevice::TransferStage (CUSBRequest *pURB, boolean bIn, boolean bSt
+ 	return pURB->GetStatus ();
+ }
+ 
++boolean CDWHCIDevice::AbortTransfer (unsigned nWaitBlock, CUSBRequest *pURB)
++{
++	assert (pURB != 0);
++
++	DisableIRQs ();
++
++	// Find the active channel for this URB. In SOF mode the transaction may
++	// still be queued; it is started by the next SOF interrupt and will be
++	// found on the next timeout pass.
++	unsigned nChannel = m_nChannels;
++	for (unsigned i = 0; i < m_nChannels; i++)
++	{
++		CDWHCITransferStageData *pStageData = m_pStageData[i];
++		if (pStageData != 0 && pStageData->GetURB () == pURB)
++		{
++			nChannel = i;
++			break;
++		}
++	}
++
++	if (nChannel >= m_nChannels)
++	{
++		EnableIRQs ();
++		return FALSE;
++	}
++
++	DisableChannelInterrupt (nChannel);
++
++	CDWHCIRegister Character (DWHCI_HOST_CHAN_CHARACTER (nChannel));
++	Character.Read ();
++	if (Character.Get () & DWHCI_HOST_CHAN_CHARACTER_ENABLE)
++	{
++		Character.Or (DWHCI_HOST_CHAN_CHARACTER_DISABLE);
++		Character.Write ();
++
++		// Bounded busy-wait for the channel to halt; IRQs are disabled so
++		// CTimer::MsDelay() cannot be used here.
++		for (unsigned n = 0; n < 100000; n++)
++		{
++			if (!(Character.Read () & DWHCI_HOST_CHAN_CHARACTER_ENABLE))
++			{
++				break;
++			}
++		}
++	}
++
++	CDWHCITransferStageData *pStageData = m_pStageData[nChannel];
++	m_pStageData[nChannel] = 0;
++	delete pStageData;
++
++	CDWHCIRegister ChanInterrupt (DWHCI_HOST_CHAN_INT (nChannel));
++	ChanInterrupt.Set (0xFFFFFFFF);
++	ChanInterrupt.Write ();
++
++	FreeChannel (nChannel);
++
++	m_bWaiting[nWaitBlock] = FALSE;
++
++	EnableIRQs ();
++
++	return TRUE;
++}
++
+ void CDWHCIDevice::CompletionRoutine (CUSBRequest *pURB, void *pParam, void *pContext)
+ {
+ 	CDWHCIDevice *pThis = (CDWHCIDevice *) pContext;
+diff --git a/lib/usb/dwhcixferstagedata.cpp b/lib/usb/dwhcixferstagedata.cpp
+index d5d2544c..f5a693cd 100644
+--- a/lib/usb/dwhcixferstagedata.cpp
++++ b/lib/usb/dwhcixferstagedata.cpp
+@@ -166,8 +166,6 @@ CDWHCITransferStageData::CDWHCITransferStageData (unsigned	 nChannel,
+ 
+ 	if (nTimeoutMs != USB_TIMEOUT_NONE)
+ 	{
+-		assert (m_pEndpoint->GetType () == EndpointTypeInterrupt);
+-
+ 		m_nTimeoutHZ = MSEC2HZ (nTimeoutMs);
+ 		assert (m_nTimeoutHZ > 0);
+ 		m_nStartTicksHZ = CTimer::Get ()->GetTicks ();
+diff --git a/lib/usb/usbhostcontroller.cpp b/lib/usb/usbhostcontroller.cpp
+index 5fa62c59..eba79579 100644
+--- a/lib/usb/usbhostcontroller.cpp
++++ b/lib/usb/usbhostcontroller.cpp
+@@ -97,7 +97,8 @@ boolean CUSBHostController::SetConfiguration (CUSBEndpoint *pEndpoint, u8 ucConf
+ int CUSBHostController::ControlMessage (CUSBEndpoint *pEndpoint,
+ 					u8 ucRequestType, u8 ucRequest,
+ 					u16 usValue, u16 usIndex,
+-					void *pData, u16 usDataSize)
++					void *pData, u16 usDataSize,
++					unsigned nTimeoutMs)
+ {
+ 	TSetupData *pSetup = new TSetupData;
+ 	assert (pSetup != 0);
+@@ -112,7 +113,7 @@ int CUSBHostController::ControlMessage (CUSBEndpoint *pEndpoint,
+ 
+ 	int nResult = -1;
+ 
+-	if (SubmitBlockingRequest (&URB))
++	if (SubmitBlockingRequest (&URB, nTimeoutMs))
+ 	{
+ 		nResult = URB.GetResultLength ();
+ 	}

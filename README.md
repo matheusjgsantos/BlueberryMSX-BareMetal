@@ -100,6 +100,8 @@ git -C "$CIRCLE" apply \
     "$BARE_METAL/tools/circle-patches/blueberrymsx-usb-floppy-defer.patch"
 git -C "$CIRCLE" apply \
     "$BARE_METAL/tools/circle-patches/blueberrymsx-usb-bot-defer.patch"
+git -C "$CIRCLE" apply \
+    "$BARE_METAL/tools/circle-patches/blueberrymsx-dwhci-timeout.patch"
 ```
 
 If you only copy the prebuilt release images below, the patch is not needed;
@@ -242,9 +244,10 @@ CIRCLE="$HOME/src/circle"
 BARE_METAL=/path/to/BlueberryMSX-BareMetal
 ```
 
-Apply the four `tools/circle-patches/` patches to the Circle tree once before
+Apply the five `tools/circle-patches/` patches to the Circle tree once before
 building: the platform patch, `blueberrymsx-fat-lfn-fix.patch`,
-`blueberrymsx-usb-floppy-defer.patch`, and `blueberrymsx-usb-bot-defer.patch`.
+`blueberrymsx-usb-floppy-defer.patch`, `blueberrymsx-usb-bot-defer.patch`, and
+`blueberrymsx-dwhci-timeout.patch`.
 Circle's static libraries are shared between targets and
 Make does not track changes to the `RASPPI` compiler define. **Clean and rebuild
 Circle's libraries whenever switching between Pi 3 and Pi 4.** Otherwise a Pi 4

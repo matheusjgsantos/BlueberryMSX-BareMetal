@@ -1,5 +1,18 @@
+diff --git a/include/circle/usb/usbfloppydevice.h b/include/circle/usb/usbfloppydevice.h
+index 363f8e19..c29a4dbf 100644
+--- a/include/circle/usb/usbfloppydevice.h
++++ b/include/circle/usb/usbfloppydevice.h
+@@ -43,6 +43,8 @@ public:
+ private:
+ 	int WaitUnitReady (void);
+ 
++	int ReadCapacity (void);
++
+ 	int TryRead (void *pBuffer, size_t nCount);
+ 	int TryWrite (const void *pBuffer, size_t nCount);
+ 
 diff --git a/lib/usb/usbfloppydevice.cpp b/lib/usb/usbfloppydevice.cpp
-index eb3158cd..f460e7ed 100644
+index eb3158cd..a3e56ba3 100644
 --- a/lib/usb/usbfloppydevice.cpp
 +++ b/lib/usb/usbfloppydevice.cpp
 @@ -36,6 +36,11 @@
@@ -73,7 +86,7 @@ index eb3158cd..f460e7ed 100644
  
  	LOGDBG ("Capacity is %u KBytes", m_nBlockCount / (0x400 / BLOCK_SIZE));
  
-@@ -383,60 +350,20 @@ boolean CUSBFloppyDiskDevice::Configure (void)
+@@ -383,60 +350,17 @@ boolean CUSBFloppyDiskDevice::Configure (void)
  
  int CUSBFloppyDiskDevice::Read (void *pBuffer, size_t nCount)
  {
@@ -86,11 +99,7 @@ index eb3158cd..f460e7ed 100644
 -	unsigned nTries = MAX_TRIES;
 -
 -	do
-+	// Poll readiness (bounded), then make a single media read. A failed
-+	// media read must not enter the old retry/reset path, which can block
-+	// forever on a stalled CBI control transfer and wedge boot.
-+	if (WaitUnitReady () < 0)
- 	{
+-	{
 -		nResult = TryRead (pBuffer, nCount);
 -
 -		if (nResult != (int) nCount)
@@ -101,12 +110,16 @@ index eb3158cd..f460e7ed 100644
 -				return nStatus;
 -			}
 -		}
-+		return -1;
- 	}
+-	}
 -	while (   nResult != (int) nCount
 -	       && --nTries > 0);
- 
+-
 -	return nResult;
++	// Poll readiness (bounded), then try the media read even if TUR reports
++	// not-ready: some TEAC drives report 0x3A for a disk that can still be
++	// read. All transfers are bounded by the DWHCI timeout, so a failed
++	// read returns to the caller instead of wedging boot.
++	(void) WaitUnitReady ();
 +	return TryRead (pBuffer, nCount);
  }
  
@@ -141,8 +154,43 @@ index eb3158cd..f460e7ed 100644
  }
  
  u64 CUSBFloppyDiskDevice::Seek (u64 ullOffset)
-@@ -468,36 +395,33 @@ int CUSBFloppyDiskDevice::WaitUnitReady (void)
- 			return 0;
+@@ -454,6 +378,30 @@ u64 CUSBFloppyDiskDevice::GetSize (void) const
+ 	return (u64) m_nBlockCount << BLOCK_SHIFT;
+ }
+ 
++int CUSBFloppyDiskDevice::ReadCapacity (void)
++{
++	TSCSIReadCapacity Cmd;
++	memset (&Cmd, 0, sizeof Cmd);
++	Cmd.OperationCode = SCSI_OP_READ_CAPACITY;
++
++	TSCSIReadCapacityResponse Response;
++	if (Command (&Cmd, sizeof Cmd, &Response, sizeof Response, TRUE)
++	    != (int) sizeof Response)
++	{
++		return -1;
++	}
++
++	unsigned nBlockSize = le2be32 (Response.BlockLengthInBytes);
++	unsigned nLastBlock = le2be32 (Response.LastLogicalBlockAddress);
++	if (nBlockSize != BLOCK_SIZE || nLastBlock == (u32) -1)
++	{
++		return -1;
++	}
++
++	m_nBlockCount = nLastBlock + 1;
++	return 0;
++}
++
+ int CUSBFloppyDiskDevice::WaitUnitReady (void)
+ {
+ 	unsigned nTicks = CTimer::Get ()->GetTicks ();
+@@ -465,39 +413,36 @@ int CUSBFloppyDiskDevice::WaitUnitReady (void)
+ 
+ 		if (Command (&SCSITestUnitReady, sizeof SCSITestUnitReady, 0, 0, FALSE) >= 0)
+ 		{
+-			return 0;
++			return ReadCapacity ();
  		}
  
 -#if RASPPI >= 4
@@ -188,11 +236,31 @@ index eb3158cd..f460e7ed 100644
  			break;
  		}
 +
-+		CTimer::Get ()->MsDelay (500);
++		CTimer::Get ()->MsDelay (Sense.SenseKey == 0x06 ? 1500 : 500);
  	}
  
  	LOGERR ("Unit is not ready");
-@@ -640,7 +564,8 @@ int CUSBFloppyDiskDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
+@@ -590,7 +535,8 @@ int CUSBFloppyDiskDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
+ 
+ 	if (pHost->ControlMessage (GetEndpoint0 (),
+ 				   REQUEST_OUT | REQUEST_CLASS | REQUEST_TO_INTERFACE,
+-				   0, 0, GetInterfaceNumber (), CmdBuffer, nCmdBlkLen) < 0)
++				   0, 0, GetInterfaceNumber (), CmdBuffer, nCmdBlkLen,
++					   FLOPPY_TRANSFER_TIMEOUT_MS) < 0)
+ 	{
+ 		return -1;
+ 	}
+@@ -614,7 +560,8 @@ int CUSBFloppyDiskDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
+ 		}
+ 
+ 		nResult = pHost->Transfer (bIn ? m_pEndpointIn : m_pEndpointOut,
+-					   pDMABuffer != 0 ? pDMABuffer : pBuffer, nBufLen);
++					   pDMABuffer != 0 ? pDMABuffer : pBuffer, nBufLen,
++					   FLOPPY_TRANSFER_TIMEOUT_MS);
+ 		if (nResult < 0)
+ 		{
+ 			LOGERR ("Data transfer failed");
+@@ -640,7 +587,8 @@ int CUSBFloppyDiskDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
  		DMA_BUFFER (u8, Status, 2);
  
  		assert (m_pEndpointInterrupt != 0);
