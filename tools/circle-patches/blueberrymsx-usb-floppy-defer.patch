@@ -1,0 +1,57 @@
+diff --git a/lib/usb/usbfloppydevice.cpp b/lib/usb/usbfloppydevice.cpp
+--- a/lib/usb/usbfloppydevice.cpp
++++ b/lib/usb/usbfloppydevice.cpp
+@@ -317,51 +317,13 @@ boolean CUSBFloppyDiskDevice::Configure (void)
+ 		return FALSE;
+ 	}
+ 
+-	if (WaitUnitReady () < 0)
+-	{
+-		return FALSE;
+-	}
+-
+-	TSCSIReadCapacityResponse SCSIReadCapacityResponse;
+-	unsigned nTries;
+-	for (nTries = MAX_TRIES; nTries; nTries--)
+-	{
+-		TSCSIReadCapacity SCSIReadCapacity;
+-		memset (&SCSIReadCapacity, 0, sizeof SCSIReadCapacity);
+-		SCSIReadCapacity.OperationCode = SCSI_OP_READ_CAPACITY;
+-
+-		if (Command (&SCSIReadCapacity, sizeof SCSIReadCapacity,
+-				     &SCSIReadCapacityResponse, sizeof SCSIReadCapacityResponse,
+-				     TRUE) == (int) sizeof SCSIReadCapacityResponse)
+-		{
+-			break;
+-		}
+-	}
+-
+-	if (nTries == 0)
+-	{
+-		LOGERR ("Read capacity failed");
+-
+-		return FALSE;
+-	}
+-
+-	unsigned nBlockSize = le2be32 (SCSIReadCapacityResponse.BlockLengthInBytes);
+-	if (nBlockSize != BLOCK_SIZE)
+-	{
+-		LOGERR ("Unsupported block size: %u", nBlockSize);
+-
+-		return FALSE;
+-	}
+-
+-	m_nBlockCount = le2be32 (SCSIReadCapacityResponse.LastLogicalBlockAddress);
+-	if (m_nBlockCount == (u32) -1)
+-	{
+-		LOGERR ("Unsupported disk size > 2TB");
+-
+-		return FALSE;
+-	}
+-
+-	m_nBlockCount++;
++	// Defer media readiness and capacity probing until Read()/Write(). Some
++	// CBI floppy drives block their control endpoint while a disk is inserted;
++	// probing here can hang emulator boot during USB enumeration. The common
++	// USB floppy geometry is used until the first failed block ends a read.
++	m_nBlockCount = 2880;

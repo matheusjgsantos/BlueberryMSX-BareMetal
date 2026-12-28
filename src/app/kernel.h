@@ -17,6 +17,7 @@
 #include <circle/logger.h>
 #include <circle/usb/usbhcidevice.h>
 #include <circle/usb/usbkeyboard.h>
+#include <circle/usb/usbfloppydevice.h>
 #include <circle/usb/usbserial.h>
 #include <circle/usb/gadget/usbcdcgadget.h>
 #include <circle/sched/scheduler.h>
@@ -319,6 +320,10 @@ public:
 	// Attach the WD2793 to the disk-ROM subslot and load disk.drivea (if set).
 	// A missing/unreadable image leaves an empty drive, not a wedged FDC.
 	boolean LoadDisk (void);
+	// If a CBI USB floppy is present, copy its media into drive A. USB
+	// enumeration itself must not touch media; the Circle defer patch makes
+	// this the first readiness/read operation.
+	boolean LoadUsbFloppyDisk (void);
 	// Persist a dirty floppy image (core 0 only; called via the handoff).
 	void FlushDisk (void);
 	void MsxbusBringUp (void);
@@ -367,6 +372,7 @@ public:
 	// Service the USB host: run plug-and-play and look for a HID keyboard.
 	// Must be called from TASK_LEVEL. Returns TRUE if a keyboard is available.
 	boolean UpdateUSB (void);
+	void DetectUsbFloppy (void);
 
 	CUSBKeyboardDevice *GetKeyboard (void) const { return m_pKeyboard; }
 
@@ -420,6 +426,8 @@ private:
 	CVCHIQDevice	m_VCHIQ;
 	CUSBHCIDevice	*m_pUSBController;
 	CUSBKeyboardDevice * volatile m_pKeyboard;
+	CUSBFloppyDiskDevice *m_pUsbFloppy;
+	boolean m_bUsbFloppyActive;
 	CLogger		m_Logger;
 	CScheduler	m_Scheduler;
 	CActLED		m_ActLED;

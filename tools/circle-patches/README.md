@@ -9,6 +9,12 @@ gadget fixes and the other platform integration used by this emulator.
 long-name state when a deleted directory entry is encountered. Without it a
 short-only file following an orphaned LFN chain can be skipped by FileOpen.
 
+`blueberrymsx-usb-floppy-defer.patch` applies after the platform patch (and
+after the CM4S DWC2 patch when used). It prevents Circle's USB floppy driver
+from probing media during USB enumeration. Some CBI floppy drives block their
+control endpoint when a disk is inserted; the emulator probes and copies the
+media only after the MSX machine is initialized, avoiding a boot hang.
+
 Apply it to a fresh checkout before building the emulator:
 
 ```sh
@@ -18,6 +24,8 @@ git -C "$HOME/src/circle" apply \
     /path/to/BlueberryMSX-BareMetal/tools/circle-patches/blueberrymsx-platform.patch
 git -C "$HOME/src/circle" apply \
     /path/to/BlueberryMSX-BareMetal/tools/circle-patches/blueberrymsx-fat-lfn-fix.patch
+git -C "$HOME/src/circle" apply \
+    /path/to/BlueberryMSX-BareMetal/tools/circle-patches/blueberrymsx-usb-floppy-defer.patch
 ```
 
 Then configure/build Circle and the app with `CIRCLE="$HOME/src/circle"` and

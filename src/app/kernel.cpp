@@ -213,6 +213,7 @@ static boolean DiskLeafIs83 (const char *pPath)
 // drive; this keeps C-BIOS from waiting forever on a floating register window.
 boolean CKernel::LoadDisk (void)
 {
+	m_bUsbFloppyActive = FALSE;
 	if (m_pMachine == 0 ||
 	    (m_pMachine->machineType != MSX_MACHINE_MSX1 &&
 	     m_pMachine->machineType != MSX_MACHINE_MSX2))
@@ -308,13 +309,65 @@ boolean CKernel::LoadDisk (void)
 	return TRUE;
 }
 
+boolean CKernel::LoadUsbFloppyDisk (void)
+{
+	if (m_pMachine == 0 || m_pUsbFloppy == 0)
+	{
+		return FALSE;
+	}
+
+	const unsigned nMax = 1440u * 1024u;
+	unsigned char *pImage = (unsigned char *) malloc (nMax);
+	if (pImage == 0)
+	{
+		LogLine ("USB FLOPPY: image buffer allocation failed");
+		return FALSE;
+	}
+
+	m_pUsbFloppy->Seek (0);
+	unsigned nSize = 0;
+	while (nSize < nMax)
+	{
+		int n = m_pUsbFloppy->Read (pImage + nSize, 512);
+		if (n != 512)
+		{
+			break;
+		}
+		nSize += 512;
+	}
+
+	if (nSize != 360u * 1024u && nSize != 720u * 1024u &&
+	    nSize != 1440u * 1024u)
+	{
+		free (pImage);
+		LogLine ("USB FLOPPY: no readable standard floppy media (drive A empty)");
+		return FALSE;
+	}
+	if (!msx_disk_attach (m_pMachine, 3, 1, pImage, nSize, 1))
+	{
+		free (pImage);
+		LogLine ("USB FLOPPY: failed to attach drive A");
+		return FALSE;
+	}
+	free (pImage);
+	m_sActiveDiskPath[0] = '\0';
+	m_bUsbFloppyActive = TRUE;
+	char sBuf[96];
+	snprintf (sBuf, sizeof sBuf, "USB FLOPPY: drive A = %u bytes (writable)", nSize);
+	LogLine (sBuf);
+	return TRUE;
+}
+
 // Persist a dirty floppy image. The whole raw image is rewritten because the
 // C-BIOS driver does not expose sector-level writes to the host. This runs on
 // core 0 only; the MSX task requests it through the cross-core handoff.
 void CKernel::FlushDisk (void)
 {
-	if (m_pMachine == 0 || !m_bFsMounted || !m_Config.bDiskWrite ||
-	    m_sActiveDiskPath[0] == '\0')
+	if (m_pMachine == 0 || !m_Config.bDiskWrite)
+	{
+		return;
+	}
+	if (!m_bUsbFloppyActive && (!m_bFsMounted || m_sActiveDiskPath[0] == '\0'))
 	{
 		return;
 	}
@@ -332,34 +385,53 @@ void CKernel::FlushDisk (void)
 		return;
 	}
 
-	unsigned hFile = m_FileSystem.FileCreate (m_sActiveDiskPath);
-	if (hFile == 0)
-	{
-		msx_disk_unlock_image (m_pMachine, 0);
-		LogLine ("DISK: cannot create image for writeback");
-		return;
-	}
 	unsigned nWritten = 0;
-	while (nWritten < nSize)
+	if (m_bUsbFloppyActive)
 	{
-		unsigned n = m_FileSystem.FileWrite (hFile, pImage + nWritten,
-			nSize - nWritten);
-		if (n == 0 || n == 0xFFFFFFFF)
+		m_pUsbFloppy->Seek (0);
+		while (nWritten < nSize)
 		{
-			break;
+			int n = m_pUsbFloppy->Write (pImage + nWritten, 512);
+			if (n != 512)
+			{
+				break;
+			}
+			nWritten += 512;
 		}
-		nWritten += n;
 	}
-	m_FileSystem.FileClose (hFile);
+	else
+	{
+		unsigned hFile = m_FileSystem.FileCreate (m_sActiveDiskPath);
+		if (hFile == 0)
+		{
+			msx_disk_unlock_image (m_pMachine, 0);
+			LogLine ("DISK: cannot create image for writeback");
+			return;
+		}
+		while (nWritten < nSize)
+		{
+			unsigned n = m_FileSystem.FileWrite (hFile, pImage + nWritten,
+				nSize - nWritten);
+			if (n == 0 || n == 0xFFFFFFFF)
+			{
+				break;
+			}
+			nWritten += n;
+		}
+		m_FileSystem.FileClose (hFile);
+	}
 	int bOK = nWritten == nSize;
 	msx_disk_unlock_image (m_pMachine, bOK);
 
 	if (bOK)
 	{
-		m_FileSystem.Synchronize ();
+		if (!m_bUsbFloppyActive)
+		{
+			m_FileSystem.Synchronize ();
+		}
 		char sBuf[96];
 		snprintf (sBuf, sizeof sBuf, "DISK: wrote %u bytes back to %s",
-			 nWritten, m_sActiveDiskPath);
+			 nWritten, m_bUsbFloppyActive ? "USB FLOPPY A:" : m_sActiveDiskPath);
 		LogLine (sBuf);
 	}
 	else
@@ -898,6 +970,8 @@ CKernel::CKernel (void):
 	m_VCHIQ (CMemorySystem::Get (), &m_Interrupt),
 	m_pUSBController (nullptr),
 	m_pKeyboard (nullptr),
+	m_pUsbFloppy (nullptr),
+	m_bUsbFloppyActive (FALSE),
 	m_Logger (m_Options.GetLogLevel (), &m_Timer),
 	m_EMMC (&m_Interrupt, &m_Timer, &m_ActLED),
 	m_bFsMounted (FALSE),
@@ -1341,6 +1415,7 @@ TShutdownMode CKernel::Run (void)
 			m_Timer.MsDelay (100);
 		}
 	}
+	DetectUsbFloppy ();
 
 	if (m_pUsbGadget != 0)
 	{
@@ -1686,6 +1761,28 @@ boolean CKernel::UpdateUSB (void)
 	}
 
 	return TRUE;
+}
+
+void CKernel::DetectUsbFloppy (void)
+{
+	if (m_pUSBController == 0 || m_pUsbFloppy != 0)
+	{
+		return;
+	}
+
+	CDevice *pDevice = m_DeviceNameService.GetDevice ("ufd1", FALSE);
+	if (pDevice == 0)
+	{
+		return;
+	}
+
+	m_pUsbFloppy = (CUSBFloppyDiskDevice *) pDevice;
+	LogLine ("USB FLOPPY: detected; probing media after boot");
+	if (!LoadUsbFloppyDisk ())
+	{
+		m_pUsbFloppy = 0;
+		LogLine ("USB FLOPPY: no media adopted as drive A");
+	}
 }
 
 boolean CKernel::TakeResetRequest (void)
