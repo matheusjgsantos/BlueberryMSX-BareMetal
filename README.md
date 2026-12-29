@@ -61,9 +61,10 @@ on disk writes. USB floppy media is probed after USB enumeration rather than
 during boot; this avoids the boot hang caused by some drives blocking their
 control endpoint while media is present. If no readable USB media is present,
 the configured `disk.drivea` image remains the fallback. On the Waveshare CM4S,
-the onboard LAN9514 hub's split-transaction path currently fails data reads
-from the TEAC USB floppy; the drive is detected and boot stays safe, but A:
-adoption and writeback remain hardware-blocked on that board.
+a development build reads and boots a 720 KB disk from A: through the LAN9514
+hub, although the split-transaction path is slow. Physical USB-floppy write
+support is parked before 2DD/720 KB write qualification; an Adafruit Floppy
+FeatherWing is planned as the replacement hardware.
 Writable images must use an 8.3 leaf name such as `DISK.DSK`: Circle's FAT
 writer would rename a long leaf, so long-named images are mounted read-only
 with a warning. The host suite covers CHS sector reads/writes, write-protect

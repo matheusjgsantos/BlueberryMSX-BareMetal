@@ -1,5 +1,5 @@
 diff --git a/lib/usb/usbmassdevice.cpp b/lib/usb/usbmassdevice.cpp
-index cce11774..ec09e1cf 100644
+index cce11774..07816c50 100644
 --- a/lib/usb/usbmassdevice.cpp
 +++ b/lib/usb/usbmassdevice.cpp
 @@ -30,6 +30,9 @@
@@ -181,7 +181,23 @@ index cce11774..ec09e1cf 100644
  }
  
  u64 CUSBBulkOnlyMassStorageDevice::Seek (u64 ullOffset)
-@@ -589,7 +470,7 @@ int CUSBBulkOnlyMassStorageDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
+@@ -526,6 +407,7 @@ int CUSBBulkOnlyMassStorageDevice::TryRead (void *pBuffer, size_t nCount)
+ 		return -1;
+ 	}
+ 
++	m_ullOffset += nCount;
+ 	return nCount;
+ }
+ 
+@@ -563,6 +445,7 @@ int CUSBBulkOnlyMassStorageDevice::TryWrite (const void *pBuffer, size_t nCount)
+ 		return -1;
+ 	}
+ 
++	m_ullOffset += nCount;
+ 	return nCount;
+ }
+ 
+@@ -589,7 +472,7 @@ int CUSBBulkOnlyMassStorageDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
  	CUSBHostController *pHost = GetHost ();
  	assert (pHost != 0);
  
@@ -190,7 +206,7 @@ index cce11774..ec09e1cf 100644
  	{
  		CLogger::Get ()->Write (FromUmsd, LogError, "CBW transfer failed");
  
-@@ -615,7 +496,7 @@ int CUSBBulkOnlyMassStorageDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
+@@ -615,7 +498,7 @@ int CUSBBulkOnlyMassStorageDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
  		}
  
  		nResult = pHost->Transfer (bIn ? m_pEndpointIn : m_pEndpointOut,
@@ -199,7 +215,7 @@ index cce11774..ec09e1cf 100644
  		if (nResult < 0)
  		{
  			CLogger::Get ()->Write (FromUmsd, LogError, "Data transfer failed");
-@@ -639,7 +520,7 @@ int CUSBBulkOnlyMassStorageDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
+@@ -639,7 +522,7 @@ int CUSBBulkOnlyMassStorageDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
  	DMA_BUFFER (u8, CSWBuffer, sizeof (TCSW));
  	TCSW *pCSW = (TCSW *) CSWBuffer;
  
@@ -208,7 +224,7 @@ index cce11774..ec09e1cf 100644
  	{
  		CLogger::Get ()->Write (FromUmsd, LogError, "CSW transfer failed");
  
-@@ -656,7 +537,7 @@ int CUSBBulkOnlyMassStorageDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
+@@ -656,7 +539,7 @@ int CUSBBulkOnlyMassStorageDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
  
  		m_pEndpointIn->ResetPID ();
  
@@ -217,7 +233,7 @@ index cce11774..ec09e1cf 100644
  		{
  			CLogger::Get ()->Write (FromUmsd, LogError, "CSW transfer failed twice");
  
-@@ -700,7 +581,7 @@ int CUSBBulkOnlyMassStorageDevice::Reset (void)
+@@ -700,7 +583,7 @@ int CUSBBulkOnlyMassStorageDevice::Reset (void)
  	
  	if (pHost->ControlMessage (GetEndpoint0 (),
  				   REQUEST_CLASS | REQUEST_TO_INTERFACE | REQUEST_OUT,
@@ -226,7 +242,7 @@ index cce11774..ec09e1cf 100644
  	{
  		CLogger::Get ()->Write (FromUmsd, LogDebug, "Cannot reset device");
  
-@@ -711,7 +592,7 @@ int CUSBBulkOnlyMassStorageDevice::Reset (void)
+@@ -711,7 +594,7 @@ int CUSBBulkOnlyMassStorageDevice::Reset (void)
  
  	if (pHost->ControlMessage (GetEndpoint0 (),
  				   REQUEST_TO_ENDPOINT | REQUEST_OUT, CLEAR_FEATURE,
@@ -235,7 +251,7 @@ index cce11774..ec09e1cf 100644
  	{
  		CLogger::Get ()->Write (FromUmsd, LogDebug, "Cannot clear halt on endpoint IN");
  
-@@ -720,7 +601,7 @@ int CUSBBulkOnlyMassStorageDevice::Reset (void)
+@@ -720,7 +603,7 @@ int CUSBBulkOnlyMassStorageDevice::Reset (void)
  
  	if (pHost->ControlMessage (GetEndpoint0 (),
  				   REQUEST_TO_ENDPOINT | REQUEST_OUT, CLEAR_FEATURE,

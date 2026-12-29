@@ -1,8 +1,9 @@
 # C-BIOS 0.38 test images (2026-12-28)
 
 Development bundle for the C-BIOS 0.38 loader update. **Not a release.**
-The host regression suite, clean Circle builds, and CM4S hardware verification
-are complete. `release/v1.0/` is unchanged.
+The host regression suite and clean Circle builds are complete, and the C-BIOS
+0.38 CM4S checks passed. Physical USB-floppy write support is parked pending
+replacement hardware; `release/v1.0/` is unchanged.
 
 ## Images
 
@@ -14,9 +15,9 @@ are complete. `release/v1.0/` is unchanged.
 
 Build results:
 
-- Pi 3: 612,584 bytes, `_end=0x001b4d30`.
-- Pi 4 xHCI: 660,200 bytes, `_end=0x001c07b8`.
-- CM4S DWC2: 642,720 bytes, `_end=0x001bc378`.
+- Pi 3: 612,968 bytes, `_end=0x001b4eb0`.
+- Pi 4 xHCI: 660,520 bytes, `_end=0x001c08f8`.
+- CM4S DWC2: 643,232 bytes, `_end=0x001bc578`.
 - All are below Circle's `0x208000` kernel limit. The only compiler warnings
   were the existing `ARM_ALLOW_MULTI_CORE` redefinitions.
 
@@ -58,10 +59,12 @@ Passed on 2026-12-28:
 ## Hardware verification
 
 CM4S verified the C-BIOS 0.38 payload, BASIC boot, non-resetting DSK insertion,
-and explicit ALT+F12 disk boot. The TEAC USB floppy now enumerates as `ufd1`;
-boot completes without hanging and no readable media is handled safely. Actual
-USB media read/write with a known-good inserted disk remains pending. See
-`hardware/README.md` for UART and image checksums.
+and explicit ALT+F12 disk boot. USB development builds also enumerated the TEAC
+as `ufd1`, adopted a 720 KB disk as A:, and booted its software; the DWHCI split
+path makes the copy slow. Physical 2DD/720 KB write support was not qualified
+and is parked pending replacement hardware (an Adafruit Floppy FeatherWing).
+The final parked image set has not yet had a physical write-persistence test.
+See `hardware/README.md` for UART and image checksums.
 
 CM4S passed: BASIC (no media), cartridge boot, MSX1 and MSX2 disk boot,
 exact sector writeback, and long-name read-only protection. Disk insertion via

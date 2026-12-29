@@ -1,8 +1,10 @@
 # C-BIOS 0.38 hardware verification (2026-12-28)
 
-Board: Waveshare Compute Module 4S, CM4S DWC2 image
-`msx-pi4-cm4s-dwc2.img` (642,720 bytes,
-SHA-256 `f19d8c2e1d28bb47a03e4ad8fc38807873a713b788b3a57e62e5df4937cdcffa`).
+Board: Waveshare Compute Module 4S. The C-BIOS checks below used the CM4S
+DWC2 image that was current on 2026-12-28. The final parked CM4S DWC2 image is
+`msx-pi4-cm4s-dwc2.img` (643,232 bytes, SHA-256
+`19645f928a5319d4c5bb0699e975e24c9134a4d95480ba2de938efefb898e4d2`); it has
+not yet completed a physical USB-floppy write-persistence test.
 The BIOS payload was installed from `bios/cbios-0.38/`; `cbios_disk.rom`
 readback matched SHA-256 `51e8553c7f624cffe54d6ab203e821ac507b19d84c0ba70a4eeec87687e67095`.
 
@@ -18,17 +20,16 @@ also pass against the 0.38 payload. The full host log is
 `/tmp/msx-cbios038-host-suite-20261228T071932Z.log`.
 
 The USB floppy build was tested with the TEAC drive attached to the Waveshare
-USB host port, both directly and through an externally powered USB 2.0 hub.
-Serial enumeration showed `usbdev5-1: Device ven644-0`, `Product: TEACV0.0`,
-`Interface int8-4-0`, and `ufd: Capacity is 720 KBytes`. The app finds the
-device as a block device (`ufd1`, TRUE) and logs
-`USB FLOPPY: detected ufd1; probing media`. The driver clears the media-change
-unit attention (`Sense key 0x6, ASC 0x28`), issues READ CAPACITY, and uses
-bounded control/bulk waits driven by the free-running 1 MHz clock so USB load
-cannot starve the timeout. The TEAC still reports `Sense key 0x2, ASC 0x3A`; a
-direct read fails with DWHCI `Transaction failed (status 0xA)`. The same drive
-and disk read correctly on the lattepanda's xHCI host, which points to the
-Waveshare's LAN9514-hub split-transaction path, not the disk or FAT layer.
-Drive A therefore remains empty, but boot completes without hanging and
-`PING`/`STATUS` pass. See `usb-host-analysis.md` for the host-side capture and
-disk layout.
+USB host port through an externally powered USB 2.0 hub. Serial enumeration
+showed `usbdev5-1: Device ven644-0`, `Product: TEACV0.0`, `Interface int8-4-0`,
+and `ufd: Capacity is 720 KBytes`. The app finds the device as a block device
+(`ufd1`, TRUE) and logs `USB FLOPPY: detected ufd1; probing media`. The driver
+clears media-change unit attention, advances the byte offset after each
+transfer, removes timed-out SOF-queued URBs, and uses bounded waits driven by
+the free-running 1 MHz clock. A development image then logged
+`USB FLOPPY: drive A = 737280 bytes (writable)` and booted the 720 KB Nextor
+disk from A:. The split-transaction path is slow (roughly 70-80 s to become
+responsive) but functional for reads. Physical 2DD/720 KB writing was not
+qualified and is parked pending an Adafruit Floppy FeatherWing; the final
+image also latches a failed USB write so it is not retried every second.
+See `usb-host-analysis.md` for the host-side capture and disk layout.

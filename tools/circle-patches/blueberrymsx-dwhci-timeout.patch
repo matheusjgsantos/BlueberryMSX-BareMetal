@@ -10,6 +10,28 @@ index 6d28059f..c7e40326 100644
  	static void CompletionRoutine (CUSBRequest *pURB, void *pParam, void *pContext);
  
  	boolean TransferStageAsync (CUSBRequest *pURB, boolean bIn, boolean bStatusStage,
+diff --git a/include/circle/usb/dwhcixactqueue.h b/include/circle/usb/dwhcixactqueue.h
+index 9cdd35ea..41cafa0d 100644
+--- a/include/circle/usb/dwhcixactqueue.h
++++ b/include/circle/usb/dwhcixactqueue.h
+@@ -29,6 +29,7 @@
+ #ifdef USE_USB_SOF_INTR
+ 
+ class CUSBDevice;
++class CUSBRequest;
+ 
+ class CDWHCITransactionQueue		// Queues coming USB transactions (FIFO)
+ {
+@@ -49,6 +50,9 @@ public:
+ 	// dequeue next transaction to be processed at usFrameNumber (or earlier)
+ 	CDWHCITransferStageData *Dequeue (u16 usFrameNumber);
+ 
++	// remove one queued transaction by URB (does not delete the URB)
++	boolean Remove (CUSBRequest *pURB);
++
+ private:
+ 	CPtrListFIQ m_List;
+ 
 diff --git a/include/circle/usb/usbhostcontroller.h b/include/circle/usb/usbhostcontroller.h
 index 71c52395..c6e882da 100644
 --- a/include/circle/usb/usbhostcontroller.h
@@ -25,7 +47,7 @@ index 71c52395..c6e882da 100644
  	// returns resulting length or < 0 on failure
  	int Transfer (CUSBEndpoint *pEndpoint, void *pBuffer, unsigned nBufSize,
 diff --git a/lib/usb/dwhcidevice.cpp b/lib/usb/dwhcidevice.cpp
-index 52be187d..7c2df1b2 100644
+index 52be187d..bbeaefdf 100644
 --- a/lib/usb/dwhcidevice.cpp
 +++ b/lib/usb/dwhcidevice.cpp
 @@ -246,8 +246,6 @@ boolean CDWHCIDevice::SubmitBlockingRequest (CUSBRequest *pURB, unsigned nTimeou
@@ -73,22 +95,15 @@ index 52be187d..7c2df1b2 100644
  				{
  					return FALSE;
  				}
-@@ -718,6 +716,7 @@ boolean CDWHCIDevice::TransferStage (CUSBRequest *pURB, boolean bIn, boolean bSt
- 	}
- 	
- 	assert (pURB != 0);
-+	LOGDBG ("TS enter type=%u to=%u", (unsigned) pURB->GetEndpoint ()->GetType (), nTimeoutMs);
- 	pURB->SetCompletionRoutine (CompletionRoutine, (void *) (uintptr) nWaitBlock, this);
- 
- 	assert (!m_bWaiting[nWaitBlock]);
-@@ -730,9 +729,25 @@ boolean CDWHCIDevice::TransferStage (CUSBRequest *pURB, boolean bIn, boolean bSt
- 
+@@ -731,8 +729,26 @@ boolean CDWHCIDevice::TransferStage (CUSBRequest *pURB, boolean bIn, boolean bSt
  		return FALSE;
  	}
-+	LOGDBG ("TS queued type=%u", (unsigned) pURB->GetEndpoint ()->GetType ());
  
 +	// Use the free-running 1 MHz clock, not the CTimer tick IRQ: a busy
 +	// USB hub can starve the timer interrupt and freeze GetTicks().
++	if (nTimeoutMs != USB_TIMEOUT_NONE)
++	{
++	}
 +	unsigned nStart = CTimer::GetClockTicks ();
 +	unsigned nTimeoutUs = nTimeoutMs * 1000;
  	while (m_bWaiting[nWaitBlock])
@@ -107,7 +122,7 @@ index 52be187d..7c2df1b2 100644
  #ifdef NO_BUSY_WAIT
  		CScheduler::Get ()->Yield ();
  #endif
-@@ -743,6 +758,69 @@ boolean CDWHCIDevice::TransferStage (CUSBRequest *pURB, boolean bIn, boolean bSt
+@@ -743,6 +759,80 @@ boolean CDWHCIDevice::TransferStage (CUSBRequest *pURB, boolean bIn, boolean bSt
  	return pURB->GetStatus ();
  }
  
@@ -116,6 +131,7 @@ index 52be187d..7c2df1b2 100644
 +	assert (pURB != 0);
 +
 +	DisableIRQs ();
++
 +
 +	// Find the active channel for this URB. In SOF mode the transaction may
 +	// still be queued; it is started by the next SOF interrupt and will be
@@ -133,8 +149,18 @@ index 52be187d..7c2df1b2 100644
 +
 +	if (nChannel >= m_nChannels)
 +	{
++#ifdef USE_USB_SOF_INTR
++		boolean bRemoved = m_TransactionQueue.Remove (pURB);
++		if (bRemoved)
++		{
++			m_bWaiting[nWaitBlock] = FALSE;
++		}
++		EnableIRQs ();
++		return bRemoved;
++#else
 +		EnableIRQs ();
 +		return FALSE;
++#endif
 +	}
 +
 +	DisableChannelInterrupt (nChannel);
@@ -177,6 +203,54 @@ index 52be187d..7c2df1b2 100644
  void CDWHCIDevice::CompletionRoutine (CUSBRequest *pURB, void *pParam, void *pContext)
  {
  	CDWHCIDevice *pThis = (CDWHCIDevice *) pContext;
+diff --git a/lib/usb/dwhcixactqueue.cpp b/lib/usb/dwhcixactqueue.cpp
+index ab2b37ee..d792d466 100644
+--- a/lib/usb/dwhcixactqueue.cpp
++++ b/lib/usb/dwhcixactqueue.cpp
+@@ -136,6 +136,43 @@ void CDWHCITransactionQueue::FlushDevice (CUSBDevice *pUSBDevice)
+ 	m_SpinLock.Release ();
+ }
+ 
++boolean CDWHCITransactionQueue::Remove (CUSBRequest *pURB)
++{
++	assert (pURB != 0);
++
++	m_SpinLock.Acquire ();
++
++	TPtrListElement *pElement = m_List.GetFirst ();
++	while (pElement != 0)
++	{
++		TPtrListElement *pNextElement = m_List.GetNext (pElement);
++		TQueueEntry *pEntry = (TQueueEntry *) m_List.GetPtr (pElement);
++		assert (pEntry != 0);
++		assert (pEntry->nMagic == XACT_QUEUE_MAGIC);
++		assert (pEntry->pStageData != 0);
++
++		if (pEntry->pStageData->GetURB () == pURB)
++		{
++			m_List.Remove (pElement);
++			delete pEntry->pStageData;
++#ifndef NDEBUG
++			pEntry->nMagic = 0;
++#endif
++			delete pEntry;
++
++			m_SpinLock.Release ();
++
++			return TRUE;
++		}
++
++		pElement = pNextElement;
++	}
++
++	m_SpinLock.Release ();
++
++	return FALSE;
++}
++
+ void CDWHCITransactionQueue::Enqueue (CDWHCITransferStageData *pStageData, u16 usFrameNumber)
+ {
+ 	assert (pStageData != 0);
 diff --git a/lib/usb/dwhcixferstagedata.cpp b/lib/usb/dwhcixferstagedata.cpp
 index d5d2544c..f5a693cd 100644
 --- a/lib/usb/dwhcixferstagedata.cpp

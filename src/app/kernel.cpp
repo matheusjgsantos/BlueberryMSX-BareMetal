@@ -214,6 +214,7 @@ static boolean DiskLeafIs83 (const char *pPath)
 boolean CKernel::LoadDisk (void)
 {
 	m_bUsbFloppyActive = FALSE;
+	m_bUsbFloppyWriteFailed = FALSE;
 	if (m_pMachine == 0 ||
 	    (m_pMachine->machineType != MSX_MACHINE_MSX1 &&
 	     m_pMachine->machineType != MSX_MACHINE_MSX2))
@@ -357,6 +358,7 @@ boolean CKernel::LoadUsbFloppyDisk (void)
 	free (pImage);
 	m_sActiveDiskPath[0] = '\0';
 	m_bUsbFloppyActive = TRUE;
+	m_bUsbFloppyWriteFailed = FALSE;
 	char sBuf[96];
 	snprintf (sBuf, sizeof sBuf, "USB FLOPPY: drive A = %u bytes (writable)", nSize);
 	LogLine (sBuf);
@@ -374,6 +376,12 @@ void CKernel::FlushDisk (void)
 	}
 	if (!m_bUsbFloppyActive && (!m_bFsMounted || m_sActiveDiskPath[0] == '\0'))
 	{
+		return;
+	}
+	if (m_bUsbFloppyActive && m_bUsbFloppyWriteFailed)
+	{
+		// A failed USB write (for example a write-protected disk) must
+		// not be retried every second, which makes the drive click.
 		return;
 	}
 
@@ -432,6 +440,7 @@ void CKernel::FlushDisk (void)
 
 	if (bOK)
 	{
+		m_bUsbFloppyWriteFailed = FALSE;
 		if (!m_bUsbFloppyActive)
 		{
 			m_FileSystem.Synchronize ();
@@ -443,7 +452,15 @@ void CKernel::FlushDisk (void)
 	}
 	else
 	{
-		LogLine ("DISK: image writeback failed (image may be damaged)");
+		if (m_bUsbFloppyActive)
+		{
+			m_bUsbFloppyWriteFailed = TRUE;
+			LogLine ("DISK: USB write failed; writeback disabled until reset/disk change");
+		}
+		else
+		{
+			LogLine ("DISK: image writeback failed (image may be damaged)");
+		}
 	}
 }
 
@@ -979,6 +996,7 @@ CKernel::CKernel (void):
 	m_pKeyboard (nullptr),
 	m_pUsbFloppy (nullptr),
 	m_bUsbFloppyActive (FALSE),
+	m_bUsbFloppyWriteFailed (FALSE),
 	m_Logger (m_Options.GetLogLevel (), &m_Timer),
 	m_EMMC (&m_Interrupt, &m_Timer, &m_ActLED),
 	m_bFsMounted (FALSE),

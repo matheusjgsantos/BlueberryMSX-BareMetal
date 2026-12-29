@@ -429,6 +429,7 @@ private:
 	// block devices with virtual Read/Write/Seek.
 	CDevice *m_pUsbFloppy;
 	boolean m_bUsbFloppyActive;
+	boolean m_bUsbFloppyWriteFailed;
 	CLogger		m_Logger;
 	CScheduler	m_Scheduler;
 	CActLED		m_ActLED;
