@@ -2813,6 +2813,49 @@ void CKernel::LoadMsxConfig (void)
 		  m_Config.bBootLog ? "on" : "off",
 		  m_Config.nMsxbusMode, m_Config.nDumpBytes, m_Config.nMsxbusReadDelay,
 		  pDumpMap);
+
+	// msx.ini is read after the firmware framebuffer exists but before the
+	// blitter is initialized, so a resolution override can be applied here
+	// without changing the VDP's native output. The physical HDMI timing
+	// still comes from config.txt/EDID; see README for matching presets.
+	unsigned nVideoW = m_Config.nVideoWidth;
+	unsigned nVideoH = m_Config.nVideoHeight;
+	if (nVideoW != 0 || nVideoH != 0)
+	{
+		unsigned nOldW = m_Screen.GetWidth ();
+		unsigned nOldH = m_Screen.GetHeight ();
+		boolean bValid = nVideoW >= 320 && nVideoW <= 1920
+			&& nVideoH >= 200 && nVideoH <= 1200
+			&& (nVideoW & 1) == 0 && (nVideoH & 1) == 0;
+		if (!bValid)
+		{
+			char sBuf[96];
+			snprintf (sBuf, sizeof sBuf,
+				 "VIDEO: invalid msx.ini resolution %ux%u; keeping %ux%u",
+				 nVideoW, nVideoH, nOldW, nOldH);
+			LogLine (sBuf);
+		}
+		else if (nVideoW != nOldW || nVideoH != nOldH)
+		{
+			if (m_Screen.Resize (nVideoW, nVideoH))
+			{
+				char sBuf[96];
+				snprintf (sBuf, sizeof sBuf,
+					 "VIDEO: framebuffer %ux%u (msx.ini override)",
+					 nVideoW, nVideoH);
+				LogLine (sBuf);
+			}
+			else
+			{
+				m_Screen.Resize (nOldW, nOldH);
+				char sBuf[96];
+				snprintf (sBuf, sizeof sBuf,
+					 "VIDEO: %ux%u unavailable; restored %ux%u",
+					 nVideoW, nVideoH, nOldW, nOldH);
+				LogLine (sBuf);
+			}
+		}
+	}
 }
 
 // Flush the captured log to boot.log on the SD data partition (best effort).

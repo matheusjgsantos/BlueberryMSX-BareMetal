@@ -81,6 +81,8 @@ struct MSXConfig
 	char sDiskA[128];	// disk.drivea: raw floppy image on the data partition
 	char sDiskB[128];	// disk.driveb: raw floppy image for drive B
 	bool bDiskWrite;	// disk.write: persist sector writes to the image
+	unsigned nVideoWidth;	// video.width: framebuffer width (0 = default)
+	unsigned nVideoHeight;	// video.height: framebuffer height (0 = default)
 
 	MSXConfig (void)
 	:	nLogMode (MsxLogUart),
@@ -98,7 +100,9 @@ struct MSXConfig
 		nMsxbusReadDelay (16),	// WAIT signals ready; less settle than ref's 100
 		 nMachine (0),		// MSX1 default; 3 selects ColecoVision
 		nCartMapper (MsxMapperAuto),
-		bDiskWrite (true)		// floppy writes are persisted by default
+		bDiskWrite (true),		// floppy writes are persisted by default
+		nVideoWidth (0),
+		nVideoHeight (0)
 	{
 		strcpy (sCaptureDir, "MSX/CAPTURE");
 		sDiskA[0] = '\0';

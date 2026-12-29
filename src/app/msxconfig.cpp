@@ -282,6 +282,22 @@ bool MsxConfig_Load (MSXConfig *pCfg, CFATFileSystem *pFs)
 		{
 			pCfg->bDiskWrite = StrTrue (pVal);
 		}
+		else if (!strcasecmp (pKey, "video.width"))
+		{
+			unsigned long n = strtoul (pVal, 0, 0);
+			if (n <= 4096)
+			{
+				pCfg->nVideoWidth = (unsigned) n;
+			}
+		}
+		else if (!strcasecmp (pKey, "video.height"))
+		{
+			unsigned long n = strtoul (pVal, 0, 0);
+			if (n <= 4096)
+			{
+				pCfg->nVideoHeight = (unsigned) n;
+			}
+		}
 	}
 
 	return bParsed;

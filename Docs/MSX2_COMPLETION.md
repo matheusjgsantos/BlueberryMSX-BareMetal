@@ -472,6 +472,33 @@ results separate in reports.
 
 ## Verification record
 
+### 2026-12-29 (Configurable framebuffer resolution)
+
+- `msx.ini` now accepts `video.width` and `video.height`. The app applies
+  the pair through `CScreenDevice::Resize()` after configuration is loaded
+  but before `VDPBlit_Init()`, so the VDP's native 256/512-dot output is
+  unchanged and the existing 4:3 letterbox scales to the new framebuffer.
+  Invalid/missing pairs are rejected with a log message; unsupported sizes
+  fall back to the previous framebuffer. The boot-partition `cmdline.txt`
+  `width=`/`height=` options remain supported, with `msx.ini` taking
+  precedence.
+- Physical HDMI timing remains a `config.txt`/EDID setting. The README now
+  documents the 640x480, 800x600 and 1024x768 4:3 presets and the matching
+  DMT/CEA mode numbers for displays that do not scale correctly.
+- Host verification: the full documented suite passes (V9938, VDP test ROMs,
+  advanced/hw VDP, mapper, RTC, MSX1/MSX2 boot, C-BIOS BASIC/disk, WD2793,
+  Coleco). Builds pass: Pi 3 `msx.img` 622,056 B, `_end=0x001b7230`;
+  Pi 4 xHCI `msx.img` 670,056 B, `_end=0x001c2e38`; CM4S DWC2 `msx.img`
+  652,896 B, `_end=0x001beb38` (each Pi 4 USB library rebuilt for its
+  variant).
+- CM4S hardware verification: setting `video.width=800`,
+  `video.height=600` produced `VIDEO ... fb=800x600 pitch=1600 depth=16
+  blit=1`; `1024x768` produced `fb=1024x768 pitch=2048 depth=16 blit=1`.
+  The latter's `PERF` measured `blit_avg_us=17788`, above the 16.7 ms 60 Hz
+  budget, so 1024x768 is recommended only as an output timing with an
+  800x600 framebuffer. The board's original `msx.ini` was restored after
+  the test.
+
 ### 2026-12-29 (Virtual FDC timing, two drives and track codec)
 
 - `src/core/msx_disk.c` now drives Type-I seek/step/restore and Type-II byte

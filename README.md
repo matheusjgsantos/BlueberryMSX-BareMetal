@@ -293,6 +293,56 @@ make -C "$BARE_METAL/src/app" RASPPI=4 CM4S_DWHCI=1 CIRCLEHOME="$CIRCLE"
 
 See `tools/hwlab/cm4s-dwc2/README.md` for the full CM4S build procedure.
 
+## Display resolution
+
+There are two independent display settings:
+
+- **`config.txt`** selects the physical HDMI output timing. Use a mode the
+  panel supports; add `disable_overscan=1` if the edges are cropped. This is
+  the setting that controls whether a monitor scales the picture to fill the
+  screen.
+- **`msx.ini`** selects the emulator's framebuffer size. Set both
+  `video.width` and `video.height`; the blitter still preserves the MSX 4:3
+  image with black letterbox bars. The boot-partition `cmdline.txt` options
+  `width=`/`height=` remain available, and an `msx.ini` override takes
+  precedence over them.
+
+Recommended 4:3 presets:
+
+| Framebuffer / output | Use |
+|---|---|
+| 640x480 | Safest and fastest; `hdmi_group=1`, `hdmi_mode=1`. |
+| 800x600 | Best general external-display choice; `hdmi_group=2`, `hdmi_mode=9`. |
+| 1024x768 | More detail, but a larger software blit; check `PERF` first. `hdmi_group=2`, `hdmi_mode=16`. On slower boards keep an 800x600 framebuffer and use this as the output mode so the Pi scales it. || 800x480 | Built-in default with a 4:3 letterbox; appropriate for the DSI panel or widescreen displays that scale correctly. |
+
+For a display that shows the emulator in a small window, force a matching
+4:3 output mode in `config.txt` instead of increasing the framebuffer. For
+example:
+
+```ini
+[all]
+hdmi_group=2
+hdmi_mode=9
+disable_overscan=1
+```
+
+with this in `msx.ini` on the data partition:
+
+```ini
+video.width=800
+video.height=600
+```
+
+Hardware verification on 2026-12-29 (CM4S) confirmed that `msx.ini` selects
+both 800x600 and 1024x768 framebuffers (`VIDEO ... fb=800x600` and
+`fb=1024x768`). The 1024x768 framebuffer measured about 17.8 ms per blit,
+above the 16.7 ms 60 Hz budget, so use 1024x768 as the output mode with an
+800x600 framebuffer rather than as the emulator's native framebuffer.
+
+Avoid 1280x720 or 1920x1080 framebuffers on the Pi: the extra software
+scaling costs frame time. Use those only as output timings if the display
+requires them, while keeping a 640x480 or 800x600 emulator framebuffer.
+
 ## Hardware test matrix
 
 Before promoting this branch to `main`, test the exact images on every
