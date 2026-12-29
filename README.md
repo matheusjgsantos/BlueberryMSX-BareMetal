@@ -370,7 +370,8 @@ behavior. Common settings include `machine=msx1`, `cart.mapper=auto|ascii8|
 konami|konamiscc|none`, `msxbus=on|off`, `msxbus.dump=on|off`, and
 `msxbus.dumpmapper=linear|konami|konamiscc|ascii8`. `machine=msx2` selects the
 in-progress MSX2 profile; MSX2+ is not qualified and `machine=msx2+` currently
-falls back to MSX1. See `Docs/MSX2_COMPLETION.md` for the remaining gates and
+falls back to MSX1. See `Docs/RESUME.md` for the current handoff and
+`Docs/MSX2_COMPLETION.md` for the remaining gates and
 `bios/cbios-0.38/README.md` for the C-BIOS payload layout.
 
 Use the overlay menu to open **ROM FROM FILE** and load `.rom`, `.bin`, `.mx1`,

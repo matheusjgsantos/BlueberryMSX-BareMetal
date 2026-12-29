@@ -1,5 +1,8 @@
 # MSX2 completion gate (v2)
 
+For the current branch, hardware, SD-card and next-action handoff, see
+`Docs/RESUME.md` (last updated 2026-12-29).
+
 MSX2 is **not complete**. A game booting, a passing synthetic test, or a correct
 HUD is not a release qualification. Do not release v2 or begin the MSX2+
 implementation phase until the MSX2 gate below is satisfied. No game-name,
