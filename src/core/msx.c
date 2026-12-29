@@ -724,6 +724,8 @@ MSX_Machine* msx_create_profile(MSX_MachineType type) {
     MSX_Machine *machine = (MSX_Machine*)calloc(1, sizeof(MSX_Machine));
     if (!machine) return NULL;
     machine->machineType = type;
+    machine->diskTiming = (type == MSX_MACHINE_MSX1 ||
+                           type == MSX_MACHINE_MSX2) ? 1 : 0;
     if (type == MSX_MACHINE_COLECOVISION) {
         machine->coleco_memory = (UInt8*)calloc(1, 0x20000);
         if (!machine->coleco_memory) { free(machine); return NULL; }
@@ -1002,6 +1004,7 @@ int msx_step_frame(MSX_Machine *machine, int frame_ticks) {
         v9938_frame_start((V9938*)machine->vdp);
     while ((UInt32)(msx_cpu_get_time(cpu) - start) < (UInt32) frame_ticks) {
         s_instrDone = (unsigned)(msx_cpu_get_time(cpu) - start);
+        msx_disk_set_frame_time(machine, s_instrDone, s_instrTotal);
         if (machine->machineType == MSX_MACHINE_MSX2)
         {
             v9938_set_frame_time((V9938*)machine->vdp, s_instrDone,
@@ -1018,12 +1021,13 @@ int msx_step_frame(MSX_Machine *machine, int frame_ticks) {
         n++;
     }
     s_instrDone = s_instrTotal;
+    unsigned actual_elapsed = (unsigned)(msx_cpu_get_time(cpu) - start);
+    msx_disk_set_frame_time(machine, actual_elapsed, s_instrTotal);
     if (machine->machineType == MSX_MACHINE_MSX2) {
         /* The last instruction may have run past the nominal frame length.
          * Advance the VDP command clock to the actual CPU time so a CPU
          * transfer byte written just before the boundary is consumed before
          * the next frame starts; otherwise the next write overwrites it. */
-        unsigned actual_elapsed = (unsigned)(msx_cpu_get_time(cpu) - start);
         v9938_set_frame_time((V9938*)machine->vdp, actual_elapsed,
                              s_instrTotal);
         v9938_gen_sync_irq((V9938*)machine->vdp);

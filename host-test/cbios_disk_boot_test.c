@@ -160,12 +160,37 @@ static void test_msx1_no_media_reaches_firmware(void)
     msx_destroy(machine);
 }
 
+static void test_cbios_writeback(void)
+{
+    MSX_Machine *machine = make_disk_machine();
+    uint8_t image[720 * 1024];
+    FILE *file = fopen("test-images/2026-12-28-cbios-0.38/WRTEST.DSK", "rb");
+    if (!file) {
+        perror("WRTEST.DSK");
+        exit(1);
+    }
+    CHECK(fread(image, 1, sizeof image, file) == sizeof image);
+    fclose(file);
+
+    CHECK(msx_disk_attach(machine, 3, 1, image, sizeof image, 1));
+    for (unsigned frame = 0; frame < FRAMES; frame++)
+        msx_step_frame(machine, MSX_FRAME_TICKS);
+
+    CHECK(msx_disk_dirty(machine));
+    const uint8_t *out = msx_disk_image(machine);
+    CHECK(out != NULL);
+    for (unsigned i = 0; i < 512; i++) CHECK(out[512 + i] == (uint8_t)i);
+    CHECK(machine->slots[3].subslots[2].data[0xC210] == 0x57);
+    msx_destroy(machine);
+}
+
 int main(void)
 {
     test_bootable_disk();
     test_no_media_returns_to_basic();
     test_msx1_bootable_disk();
     test_msx1_no_media_reaches_firmware();
+    test_cbios_writeback();
     puts("PASS: C-BIOS 0.38 disk boot and no-media fallback (MSX1 + MSX2)");
     return 0;
 }

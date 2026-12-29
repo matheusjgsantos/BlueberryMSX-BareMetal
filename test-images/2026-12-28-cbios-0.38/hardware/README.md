@@ -17,6 +17,12 @@ numbers 7 and higher. The existing host BASIC, WD2793 and disk boot suites
 also pass against the 0.38 payload. The full host log is
 `/tmp/msx-cbios038-host-suite-20261228T071932Z.log`.
 
+`WRTEST.DSK` was regenerated on 2026-12-29 so its boot code disables
+interrupts and handshakes DRQ for every byte; this matches the time-driven FDC
+instead of the older whole-sector burst model. The earlier hardware result
+used the previous revision and must be rerun with the new image. The current
+hash is in `SHA256SUMS`.
+
 The USB floppy build was tested with the TEAC drive attached to the Waveshare
 USB host port, both directly and through an externally powered USB 2.0 hub.
 Serial enumeration showed `usbdev5-1: Device ven644-0`, `Product: TEACV0.0`,

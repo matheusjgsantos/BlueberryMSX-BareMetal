@@ -375,24 +375,27 @@ Unchecked items are not implemented/verified, even if some happy paths work.
       No battery-file persistence yet (documented policy). Host-tested;
       hardware verification pending.
 - [ ] Disk controller/ROM/media boot and software-visible timing/errors.
-      C-BIOS 0.37's `cbios_disk.rom` loads in slot 3-1 for MSX2 and a
+      C-BIOS 0.38's `cbios_disk.rom` loads in slot 3-1 for MSX1/MSX2 and a
       National-style WD2793 (`src/core/msx_disk.c`) answers at
-      `0x7FB8-0x7FBC`. Raw drive-A images come from `disk.drivea` in
-      `msx.ini`; empty drives report not-ready and C-BIOS returns to Disk
-      BASIC, and dirty images are written back through core 0. Host coverage
-      includes CHS sector reads/writes, write-protect, RNF, a generated
-      C-BIOS boot disk and the no-media fallback (`run_disk_fdc_test.sh`,
-      `run_cbios_disk_boot_test.sh`), plus CM4S disk boot and exact sector
-      writeback. Track formatting, two-drive media
-      management, exact rotational/DRQ timing and the MSX2+ 3-1 music / 3-3
-      disk layout remain open, so the whole-disk gate is not complete.
+      `0x7FB8-0x7FBC`. Raw drive-A/B images come from `disk.drivea` and
+      `disk.driveb` in `msx.ini`; empty drives report not-ready and C-BIOS
+      returns to Disk BASIC, and dirty images are written back through core 0.
+      The controller now has independent A/B media, time-driven Type-I seek
+      and Type-II DRQ pacing, LOST-byte status, read/write-track support for
+      standard IBM-style 512-byte-sector tracks, and per-drive dirty/writeback
+      state. Host coverage includes CHS reads/writes, write-protect, RNF,
+      timed DRQ/seek, formatting, two-drive selection and the C-BIOS
+      boot/no-media tests, plus CM4S disk boot and exact sector writeback.
+      Exact rotational latency, copy-protection/raw formats, and the MSX2+
+      3-1 music / 3-3 disk layout remain open, so the whole-disk gate is not
+      complete.
 - [ ] BIOS/BASIC boot and applicable firmware expectations explicitly tested.
-      C-BIOS 0.37 clean-room BASIC reaches its MSX1, MSX2 and MSX2+ ROM-set
+      C-BIOS 0.38 clean-room BASIC reaches its MSX1, MSX2 and MSX2+ ROM-set
       prompts in `host-test/cbios_basic_boot_test.c` (run with
       `run_cbios_basic_boot_test.sh`). The MSX2+ check runs on the MSX2 core
       profile; it is not MSX2+ machine qualification. CM4S hardware verified
-      the MSX2 BASIC prompt and cartridge boot on 2026-12-28; MSX1 hardware
-      boot and the remaining board-family matrix stay open.
+      the MSX2 BASIC prompt, MSX1/MSX2 disk boot and cartridge boot on
+      2026-12-28; the remaining board-family matrix stays open.
 - [x] Physical slot, mapper, keyboard, joystick and PSG regressions remain
       intact. Host regressions pass: `mapper_policy_test` (ASCII8/16,
       Konami, Konami-SCC, non-power-of-two bank counts and guess),
@@ -468,6 +471,41 @@ both Pi 3 and Pi 4 before release. Keep host, emulator-reference and hardware
 results separate in reports.
 
 ## Verification record
+
+### 2026-12-29 (Virtual FDC timing, two drives and track codec)
+
+- `src/core/msx_disk.c` now drives Type-I seek/step/restore and Type-II byte
+  DRQ from the emulated master clock. `msx_step_frame()` advances the FDC
+  alongside the VDP, so polling software observes BUSY/DRQ transitions and
+  LOST status instead of instantaneous commands. Direct register-window unit
+  tests can still disable timing with `msx_disk_set_timing_mode()`.
+- Drive A and B have independent media, geometry, dirty state, and host
+  locking/writeback APIs. The app accepts `disk.drivea` and `disk.driveb`
+  (`disk.a`/`disk.b` aliases), preserves an 8.3 writable-leaf rule per image,
+  and flushes each dirty drive independently.
+- Read Track and Write Track implement a standard IBM-style 6250-byte MFM
+  track with ID/data marks, CRC bytes, 512-byte sectors, and gap fill. The
+  host test formats a 9-sector track, verifies all sector payloads, then
+  reads the track back and checks its ID/data fields. This is not a
+  copy-protection/raw-flux format and does not claim exact rotational latency.
+- Host verification passed: `run_v9938_test.sh`, `run_vdp_test_rom_test.sh`,
+  `run_vdp_advanced_test_rom_test.sh`, `run_vdp_hw_verification_test.sh`,
+  `run_msx2_mapper_test.sh`, `run_msx2_rtc_test.sh`,
+  `run_msx1_boot_test.sh`, `run_msx2_boot_test.sh`,
+  `run_cbios_basic_boot_test.sh`, `run_disk_fdc_test.sh`,
+  `run_cbios_disk_boot_test.sh`, `run_coleco_machine_test.sh`, framebuffer
+  blit, and the Circle FAT16/FAT32 path suite. `disk_fdc_test` also passes
+  under ASan/UBSan, including two-drive, timing and track-format cases.
+  `cbios_disk_boot_test` now also boots `WRTEST.DSK`, whose regenerated boot
+  code disables interrupts and handshakes DRQ per byte, then verifies the
+  exact 00..FF x2 pattern in sector 2.
+- Circle builds passed: Pi 3 `msx.img` 621,416 B, `_end=0x001b6fb0`;
+  Pi 4 xHCI `msx.img` 669,480 B, `_end=0x001c2bf8`; CM4S DWC2 `msx.img`
+  652,256 B, `_end=0x001be8b8`. The Pi 4 USB library was rebuilt for the
+  selected xHCI/DWC2 variant before each app build. Hardware verification of
+  the new FDC timing/format/drive-B paths remains pending. Physical USB-floppy
+  work is parked on `parked/usb-floppy-teac` at `094c9af` pending FeatherWing
+  hardware.
 
 ### 2026-12-18 (Pi 3 performance and XGA profile)
 

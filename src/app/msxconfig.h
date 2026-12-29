@@ -79,6 +79,7 @@ struct MSXConfig
 	int nMachine;		// msx.machine: 0=MSX1, 1=MSX2 (MSX2+ deferred)
 	int nCartMapper;	// MsxMapper
 	char sDiskA[128];	// disk.drivea: raw floppy image on the data partition
+	char sDiskB[128];	// disk.driveb: raw floppy image for drive B
 	bool bDiskWrite;	// disk.write: persist sector writes to the image
 
 	MSXConfig (void)
@@ -101,6 +102,7 @@ struct MSXConfig
 	{
 		strcpy (sCaptureDir, "MSX/CAPTURE");
 		sDiskA[0] = '\0';
+		sDiskB[0] = '\0';
 	}
 };
 

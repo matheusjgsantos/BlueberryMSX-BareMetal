@@ -49,7 +49,8 @@ Passed on 2026-12-28:
 - `run_msx2_boot_test.sh`
 - `run_cbios_basic_boot_test.sh` (MSX1, MSX2 and MSX2+ ROM-set BASIC prompts)
 - `run_disk_fdc_test.sh` (National WD2793 registers and sector read/write/errors)
-- `run_cbios_disk_boot_test.sh` (generated boot disk and no-media fallback)
+- `run_cbios_disk_boot_test.sh` (generated boot disk, no-media fallback and
+  timed C-BIOS sector writeback)
 - `run_coleco_machine_test.sh`
 - Circle FAT16/FAT32 path test (102 files, no cross-links)
 - C-BIOS 0.38 payload rebuild from pinned C-BIOS/pasmo commits: all ROMs and
@@ -64,11 +65,13 @@ USB media read/write with a known-good inserted disk remains pending. See
 `hardware/README.md` for UART and image checksums.
 
 CM4S passed: BASIC (no media), cartridge boot, MSX1 and MSX2 disk boot,
-exact sector writeback, and long-name read-only protection. Disk insertion via
-the overlay or UART is non-resetting, allowing multi-disk swaps; ALT+F12 is
-the explicit reboot. See `hardware/README.md` for the evidence and
-UART/PEEK results. The remaining board families should be checked with the
-procedure below:
+exact sector writeback, and long-name read-only protection. The writeback
+result used the WRTEST revision current on 2026-12-28; the image was
+regenerated on 2026-12-29 for per-byte DRQ timing and needs a fresh hardware
+run. Disk insertion via the overlay or UART is non-resetting, allowing
+multi-disk swaps; ALT+F12 is the explicit reboot. See `hardware/README.md`
+for the evidence and UART/PEEK results. The remaining board families should
+be checked with the procedure below:
 
 1. Ensure HDMI is selected (`ignore_lcd=1` in `config.txt` for the HDMI
    capture setup; DSI uses `ignore_lcd=0`).

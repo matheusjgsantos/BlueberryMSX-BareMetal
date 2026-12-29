@@ -37,6 +37,9 @@ typedef struct MSX_Machine {
     void *disk;
     int diskSlot;
     int diskSubSlot;
+    /* Time-driven WD2793/DRQ emulation; disabled by direct unit tests that
+     * drive the register window without a running CPU clock. */
+    int diskTiming;
     UInt8 *coleco_memory;
     UInt8 coleco_joystick;
     UInt8 coleco_keypad;

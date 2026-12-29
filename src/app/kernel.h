@@ -316,8 +316,9 @@ public:
 	// Load the C-BIOS ROM set for the configured machine from BIOS/ on the
 	// SD data partition. A missing BIOS is fatal (returns FALSE).
 	boolean LoadBios (void);
-	// Attach the WD2793 to the disk-ROM subslot and load disk.drivea (if set).
-	// A missing/unreadable image leaves an empty drive, not a wedged FDC.
+	// Attach the WD2793 to the disk-ROM subslot and load disk.drivea/driveb
+	// (when set). A missing/unreadable image leaves an empty drive, not a
+	// wedged FDC.
 	boolean LoadDisk (void);
 	// If a CBI USB floppy is present, copy its media into drive A. USB
 	// enumeration itself must not touch media; the Circle defer patch makes
@@ -476,6 +477,10 @@ private:
 	// configured/pending m_Config.sDiskA so a browser selection cannot make
 	// FlushDisk() write the old image over the newly selected file.
 	char m_sActiveDiskPath[MSX_ROM_PATH_MAX];
+	char m_sActiveDiskPathB[MSX_ROM_PATH_MAX];
+
+	// Write one dirty image back to its file (or USB floppy for drive A).
+	void FlushDiskDrive (int nDrive, const char *pPath, boolean bUsb);
 
 	// File browser state (see the API above).
 	volatile boolean m_bBrowserOpen;

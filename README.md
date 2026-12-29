@@ -51,10 +51,11 @@ MSX2+ C-BIOS BASIC prompts. This does not make MSX2+ a supported machine
 profile.
 
 The MSX1 and MSX2 profiles load `cbios_disk.rom` in slot 3-1 and attach a
-National-style WD2793 controller. Set `disk.drivea=path/to/image.dsk` in
-`msx.ini` to mount a raw floppy in drive A; `disk.write=off` makes it
-read-only. With no image, C-BIOS reports an empty drive and returns to Disk
-BASIC. Dirty images are written back in the background and before reset.
+National-style WD2793 controller. Set `disk.drivea=path/to/image.dsk` and
+optionally `disk.driveb=path/to/image2.dsk` in `msx.ini` to mount raw floppies
+in drives A and B; `disk.write=off` makes them read-only. With no image,
+C-BIOS reports an empty drive and returns to Disk BASIC. Dirty images are
+written back independently in the background and before reset.
 When a CBI USB floppy drive is detected on the USB host port, its inserted
 standard 360K/720K image is copied to emulated drive A and written back
 on disk writes. USB floppy media is probed after USB enumeration rather than
@@ -66,11 +67,11 @@ from the TEAC USB floppy; the drive is detected and boot stays safe, but A:
 adoption and writeback remain hardware-blocked on that board.
 Writable images must use an 8.3 leaf name such as `DISK.DSK`: Circle's FAT
 writer would rename a long leaf, so long-named images are mounted read-only
-with a warning. The host suite covers CHS sector reads/writes, write-protect
-and missing-sector errors, a generated disk booting through C-BIOS, and the
-no-media fallback.
-Track formatting and cycle-exact disk timing are not implemented, so the
-whole-disk release gate remains open.
+with a warning. The host suite covers CHS sector reads/writes, write-protect,
+missing-sector errors, two-drive selection, time-driven seek/DRQ and LOST
+status, standard IBM track formatting, a generated disk booting through
+C-BIOS, and the no-media fallback. Exact rotational latency and copy-protection
+raw formats remain open, so the whole-disk release gate is not complete.
 
 ### Create a bootable SD card from an empty card
 

@@ -48,6 +48,20 @@ static bool StrTrue (const char *p)
 	return false;
 }
 
+static bool SafeImagePath (const char *pVal, size_t nCapacity)
+{
+	size_t n = strlen (pVal);
+	bool bSafe = n > 0 && n < nCapacity
+		&& pVal[0] != '/' && strstr (pVal, "..") == 0;
+	for (size_t i = 0; bSafe && i < n; i++)
+	{
+		unsigned char c = (unsigned char) pVal[i];
+		if (!(isalnum (c) || c == '_' || c == '-' || c == '/' || c == '.'))
+			bSafe = false;
+	}
+	return bSafe;
+}
+
 static int LogLevelFromString (const char *p)
 {
 	if (!strcasecmp (p, "debug"))	return 4;	// LogDebug
@@ -251,18 +265,17 @@ bool MsxConfig_Load (MSXConfig *pCfg, CFATFileSystem *pFs)
 		else if (!strcasecmp (pKey, "disk.drivea")
 		      || !strcasecmp (pKey, "disk.a"))
 		{
-			size_t n = strlen (pVal);
-			bool bSafe = n > 0 && n < sizeof pCfg->sDiskA
-				&& pVal[0] != '/' && strstr (pVal, "..") == 0;
-			for (size_t i = 0; bSafe && i < n; i++)
-			{
-				unsigned char c = (unsigned char) pVal[i];
-				if (!(isalnum (c) || c == '_' || c == '-' || c == '/' || c == '.'))
-					bSafe = false;
-			}
-			if (bSafe)
+			if (SafeImagePath (pVal, sizeof pCfg->sDiskA))
 			{
 				strcpy (pCfg->sDiskA, pVal);
+			}
+		}
+		else if (!strcasecmp (pKey, "disk.driveb")
+		      || !strcasecmp (pKey, "disk.b"))
+		{
+			if (SafeImagePath (pVal, sizeof pCfg->sDiskB))
+			{
+				strcpy (pCfg->sDiskB, pVal);
 			}
 		}
 		else if (!strcasecmp (pKey, "disk.write"))

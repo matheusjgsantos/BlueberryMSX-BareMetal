@@ -117,6 +117,8 @@ After boot, `STATUS` should show PC near `C029` and `PEEK C200` should return
 
 For the write path, `make_disk_write_test_image.py` creates `WRTEST.DSK`.
 Its boot sector writes bytes `00..FF` twice to track 0, side 0, sector 2,
-then stores `W` at `C210`. After boot, `PEEK C210` returns `57`; after the
-app's writeback, offset 512 of the image must contain the same 512-byte
-pattern. `WRTEST.DSK` is a valid 8.3 leaf name, so writeback keeps the name.
+then stores `W` at `C210`. The writer disables interrupts and performs one
+DRQ handshake per byte, matching real WD2793 timing rather than relying on a
+whole-sector burst. After boot, `PEEK C210` returns `57`; after the app's
+writeback, offset 512 of the image must contain the same 512-byte pattern.
+`WRTEST.DSK` is a valid 8.3 leaf name, so writeback keeps the name.

@@ -208,6 +208,61 @@ static boolean DiskLeafIs83 (const char *pPath)
 	return (size_t) (pDot - pLeaf) <= 8 && strlen (pDot + 1) <= 3;
 }
 
+// Read a whole disk image into memory. The caller owns the returned buffer.
+static unsigned char *ReadDiskImage (CFATFileSystem &rFs, const char *pPath,
+				     unsigned *pSize, int *pOpened)
+{
+	*pSize = 0;
+	*pOpened = 0;
+	if (pPath == 0 || pPath[0] == '\0')
+	{
+		return 0;
+	}
+
+	unsigned hFile = rFs.FileOpen (pPath);
+	if (hFile == 0)
+	{
+		return 0;
+	}
+	*pOpened = 1;
+
+	unsigned nCap = 64 * 1024;
+	unsigned char *pImage = (unsigned char *) malloc (nCap);
+	if (pImage == 0)
+	{
+		rFs.FileClose (hFile);
+		return 0;
+	}
+	for (;;)
+	{
+		if (*pSize == nCap)
+		{
+			if (nCap >= 2 * 1024 * 1024)
+			{
+				break;
+			}
+			unsigned nNew = nCap * 2;
+			unsigned char *pNew = (unsigned char *) malloc (nNew);
+			if (pNew == 0)
+			{
+				break;
+			}
+			memcpy (pNew, pImage, *pSize);
+			free (pImage);
+			pImage = pNew;
+			nCap = nNew;
+		}
+		unsigned n = rFs.FileRead (hFile, pImage + *pSize, nCap - *pSize);
+		if (n == 0 || n == 0xFFFFFFFF)
+		{
+			break;
+		}
+		*pSize += n;
+	}
+	rFs.FileClose (hFile);
+	return pImage;
+}
+
 // Attach the National/WD2793 disk interface to the C-BIOS disk-ROM subslot.
 // With no configured media the controller still responds, reporting an empty
 // drive; this keeps C-BIOS from waiting forever on a floating register window.
@@ -222,54 +277,17 @@ boolean CKernel::LoadDisk (void)
 	}
 
 	m_sActiveDiskPath[0] = '\0';
-	unsigned char *pImage = 0;
+	m_sActiveDiskPathB[0] = '\0';
 	unsigned nSize = 0;
-	if (m_bFsMounted && m_Config.sDiskA[0] != '\0')
+	int bOpened = 0;
+	unsigned char *pImage = m_bFsMounted
+		? ReadDiskImage (m_FileSystem, m_Config.sDiskA, &nSize, &bOpened) : 0;
+	if (m_bFsMounted && m_Config.sDiskA[0] != '\0' && !bOpened)
 	{
-		unsigned hFile = m_FileSystem.FileOpen (m_Config.sDiskA);
-		if (hFile == 0)
-		{
-			char sBuf[192];
-			snprintf (sBuf, sizeof sBuf, "DISK: cannot open %s (empty drive A)",
-				 m_Config.sDiskA);
-			LogLine (sBuf);
-		}
-		else
-		{
-			unsigned nCap = 64 * 1024;
-			pImage = (unsigned char *) malloc (nCap);
-			if (pImage != 0)
-			{
-				for (;;)
-				{
-					if (nSize == nCap)
-					{
-						if (nCap >= 2 * 1024 * 1024)
-						{
-							break;
-						}
-						unsigned nNew = nCap * 2;
-						unsigned char *pNew = (unsigned char *) malloc (nNew);
-						if (pNew == 0)
-						{
-							break;
-						}
-						memcpy (pNew, pImage, nSize);
-						free (pImage);
-						pImage = pNew;
-						nCap = nNew;
-					}
-					unsigned n = m_FileSystem.FileRead (hFile, pImage + nSize,
-						nCap - nSize);
-					if (n == 0 || n == 0xFFFFFFFF)
-					{
-						break;
-					}
-					nSize += n;
-				}
-			}
-			m_FileSystem.FileClose (hFile);
-		}
+		char sBuf[192];
+		snprintf (sBuf, sizeof sBuf, "DISK: cannot open %s (empty drive A)",
+			 m_Config.sDiskA);
+		LogLine (sBuf);
 	}
 
 	// MSX1/MSX2 C-BIOS disk ROMs live in slot 3-1. MSX2+ would use 3-3 with
@@ -293,6 +311,42 @@ boolean CKernel::LoadDisk (void)
 		strncpy (m_sActiveDiskPath, m_Config.sDiskA,
 			 sizeof (m_sActiveDiskPath) - 1);
 		m_sActiveDiskPath[sizeof (m_sActiveDiskPath) - 1] = '\0';
+	}
+
+	unsigned nSizeB = 0;
+	int bOpenedB = 0;
+	unsigned char *pImageB = m_bFsMounted
+		? ReadDiskImage (m_FileSystem, m_Config.sDiskB, &nSizeB, &bOpenedB) : 0;
+	if (m_bFsMounted && m_Config.sDiskB[0] != '\0' && !bOpenedB)
+	{
+		char sBuf[192];
+		snprintf (sBuf, sizeof sBuf, "DISK: cannot open %s (empty drive B)",
+			 m_Config.sDiskB);
+		LogLine (sBuf);
+	}
+	boolean bWritableB = m_Config.bDiskWrite;
+	if (bWritableB && nSizeB != 0 && !DiskLeafIs83 (m_Config.sDiskB))
+	{
+		LogLine ("DISK: long drive B image name; mounting read-only (use an 8.3 leaf name for writeback)");
+		bWritableB = FALSE;
+	}
+	if (!msx_disk_attach_drive (m_pMachine, 1, 3, nSubSlot,
+				    pImageB, nSizeB, bWritableB))
+	{
+		free (pImageB);
+		LogLine ("DISK: failed to attach drive B");
+		return FALSE;
+	}
+	free (pImageB);
+	if (nSizeB != 0)
+	{
+		strncpy (m_sActiveDiskPathB, m_Config.sDiskB,
+			 sizeof (m_sActiveDiskPathB) - 1);
+		m_sActiveDiskPathB[sizeof (m_sActiveDiskPathB) - 1] = '\0';
+		char sBuf[160];
+		snprintf (sBuf, sizeof sBuf, "DISK: drive B = %s (%u bytes, %s)",
+			 m_Config.sDiskB, nSizeB, bWritableB ? "writable" : "read-only");
+		LogLine (sBuf);
 	}
 
 	if (nSize != 0)
@@ -363,35 +417,36 @@ boolean CKernel::LoadUsbFloppyDisk (void)
 	return TRUE;
 }
 
-// Persist a dirty floppy image. The whole raw image is rewritten because the
+// Persist one dirty floppy image. The whole raw image is rewritten because the
 // C-BIOS driver does not expose sector-level writes to the host. This runs on
 // core 0 only; the MSX task requests it through the cross-core handoff.
-void CKernel::FlushDisk (void)
+void CKernel::FlushDiskDrive (int nDrive, const char *pPath, boolean bUsb)
 {
-	if (m_pMachine == 0 || !m_Config.bDiskWrite)
+	if (!bUsb && (pPath == 0 || pPath[0] == '\0'))
 	{
 		return;
 	}
-	if (!m_bUsbFloppyActive && (!m_bFsMounted || m_sActiveDiskPath[0] == '\0'))
+	if (bUsb && m_pUsbFloppy == 0)
 	{
 		return;
 	}
 
 	unsigned nSize = 0;
 	int bDirty = 0;
-	const unsigned char *pImage = msx_disk_lock_image (m_pMachine, &nSize, &bDirty);
+	const unsigned char *pImage = msx_disk_lock_image_drive (m_pMachine, nDrive,
+								&nSize, &bDirty);
 	if (pImage == 0)
 	{
 		return;
 	}
 	if (!bDirty || nSize == 0)
 	{
-		msx_disk_unlock_image (m_pMachine, 0);
+		msx_disk_unlock_image_drive (m_pMachine, nDrive, 0);
 		return;
 	}
 
 	unsigned nWritten = 0;
-	if (m_bUsbFloppyActive)
+	if (bUsb)
 	{
 		m_pUsbFloppy->Seek (0);
 		while (nWritten < nSize)
@@ -408,10 +463,10 @@ void CKernel::FlushDisk (void)
 	}
 	else
 	{
-		unsigned hFile = m_FileSystem.FileCreate (m_sActiveDiskPath);
+		unsigned hFile = m_FileSystem.FileCreate (pPath);
 		if (hFile == 0)
 		{
-			msx_disk_unlock_image (m_pMachine, 0);
+			msx_disk_unlock_image_drive (m_pMachine, nDrive, 0);
 			LogLine ("DISK: cannot create image for writeback");
 			return;
 		}
@@ -428,22 +483,52 @@ void CKernel::FlushDisk (void)
 		m_FileSystem.FileClose (hFile);
 	}
 	int bOK = nWritten == nSize;
-	msx_disk_unlock_image (m_pMachine, bOK);
+	msx_disk_unlock_image_drive (m_pMachine, nDrive, bOK);
 
 	if (bOK)
 	{
-		if (!m_bUsbFloppyActive)
+		if (!bUsb)
 		{
 			m_FileSystem.Synchronize ();
 		}
-		char sBuf[96];
-		snprintf (sBuf, sizeof sBuf, "DISK: wrote %u bytes back to %s",
-			 nWritten, m_bUsbFloppyActive ? "USB FLOPPY A:" : m_sActiveDiskPath);
+		char sBuf[160];
+		if (bUsb)
+		{
+			snprintf (sBuf, sizeof sBuf, "DISK: wrote %u bytes back to USB FLOPPY A:",
+				 nWritten);
+		}
+		else
+		{
+			snprintf (sBuf, sizeof sBuf, "DISK: wrote %u bytes back to drive %c: %s",
+				 nWritten, 'A' + nDrive, pPath);
+		}
 		LogLine (sBuf);
 	}
 	else
 	{
-		LogLine ("DISK: image writeback failed (image may be damaged)");
+		LogLine (bUsb ? "DISK: USB floppy writeback failed"
+			      : "DISK: image writeback failed (image may be damaged)");
+	}
+}
+
+void CKernel::FlushDisk (void)
+{
+	if (m_pMachine == 0 || !m_Config.bDiskWrite)
+	{
+		return;
+	}
+
+	if (m_bUsbFloppyActive)
+	{
+		FlushDiskDrive (0, 0, TRUE);
+	}
+	else if (m_bFsMounted)
+	{
+		FlushDiskDrive (0, m_sActiveDiskPath, FALSE);
+	}
+	if (m_bFsMounted)
+	{
+		FlushDiskDrive (1, m_sActiveDiskPathB, FALSE);
 	}
 }
 
@@ -1037,6 +1122,7 @@ CKernel::CKernel (void):
 
 	m_sRomPath[0] = '\0';
 	m_sActiveDiskPath[0] = '\0';
+	m_sActiveDiskPathB[0] = '\0';
 	m_sBrowserDir[0] = '\0';
 	m_sBrowserReqDir[0] = '\0';
 
