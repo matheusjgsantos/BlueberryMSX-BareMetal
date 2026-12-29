@@ -25,7 +25,7 @@ index 71c52395..c6e882da 100644
  	// returns resulting length or < 0 on failure
  	int Transfer (CUSBEndpoint *pEndpoint, void *pBuffer, unsigned nBufSize,
 diff --git a/lib/usb/dwhcidevice.cpp b/lib/usb/dwhcidevice.cpp
-index 52be187d..b412be7f 100644
+index 52be187d..7c2df1b2 100644
 --- a/lib/usb/dwhcidevice.cpp
 +++ b/lib/usb/dwhcidevice.cpp
 @@ -246,8 +246,6 @@ boolean CDWHCIDevice::SubmitBlockingRequest (CUSBRequest *pURB, unsigned nTimeou
@@ -73,17 +73,28 @@ index 52be187d..b412be7f 100644
  				{
  					return FALSE;
  				}
-@@ -731,8 +729,22 @@ boolean CDWHCIDevice::TransferStage (CUSBRequest *pURB, boolean bIn, boolean bSt
+@@ -718,6 +716,7 @@ boolean CDWHCIDevice::TransferStage (CUSBRequest *pURB, boolean bIn, boolean bSt
+ 	}
+ 	
+ 	assert (pURB != 0);
++	LOGDBG ("TS enter type=%u to=%u", (unsigned) pURB->GetEndpoint ()->GetType (), nTimeoutMs);
+ 	pURB->SetCompletionRoutine (CompletionRoutine, (void *) (uintptr) nWaitBlock, this);
+ 
+ 	assert (!m_bWaiting[nWaitBlock]);
+@@ -730,9 +729,25 @@ boolean CDWHCIDevice::TransferStage (CUSBRequest *pURB, boolean bIn, boolean bSt
+ 
  		return FALSE;
  	}
++	LOGDBG ("TS queued type=%u", (unsigned) pURB->GetEndpoint ()->GetType ());
  
-+	unsigned nStart = CTimer::Get ()->GetTicks ();
-+	unsigned nTimeoutHZ = nTimeoutMs != USB_TIMEOUT_NONE
-+			    ? MSEC2HZ (nTimeoutMs) : 0;
++	// Use the free-running 1 MHz clock, not the CTimer tick IRQ: a busy
++	// USB hub can starve the timer interrupt and freeze GetTicks().
++	unsigned nStart = CTimer::GetClockTicks ();
++	unsigned nTimeoutUs = nTimeoutMs * 1000;
  	while (m_bWaiting[nWaitBlock])
  	{
-+		if (   nTimeoutHZ != 0
-+		    && CTimer::Get ()->GetTicks () - nStart >= nTimeoutHZ)
++		if (   nTimeoutUs != 0
++		    && (int) (CTimer::GetClockTicks () - nStart) >= (int) nTimeoutUs)
 +		{
 +			// Abort the active channel. In SOF mode the transaction may
 +			// still be queued; it is started from the SOF interrupt and
@@ -96,7 +107,7 @@ index 52be187d..b412be7f 100644
  #ifdef NO_BUSY_WAIT
  		CScheduler::Get ()->Yield ();
  #endif
-@@ -743,6 +755,69 @@ boolean CDWHCIDevice::TransferStage (CUSBRequest *pURB, boolean bIn, boolean bSt
+@@ -743,6 +758,69 @@ boolean CDWHCIDevice::TransferStage (CUSBRequest *pURB, boolean bIn, boolean bSt
  	return pURB->GetStatus ();
  }
  

@@ -12,10 +12,10 @@ index 363f8e19..c29a4dbf 100644
  	int TryWrite (const void *pBuffer, size_t nCount);
  
 diff --git a/lib/usb/usbfloppydevice.cpp b/lib/usb/usbfloppydevice.cpp
-index eb3158cd..a3e56ba3 100644
+index eb3158cd..492698c8 100644
 --- a/lib/usb/usbfloppydevice.cpp
 +++ b/lib/usb/usbfloppydevice.cpp
-@@ -36,6 +36,11 @@
+@@ -36,6 +36,22 @@
  
  #define MAX_TRIES		5			// max. attempts
  
@@ -24,10 +24,21 @@ index eb3158cd..a3e56ba3 100644
 +// Only interrupt endpoints support this timeout in Circle.
 +#define FLOPPY_TRANSFER_TIMEOUT_MS	3000
 +
++// Delay without relying on the CTimer tick IRQ; USB interrupt load can starve
++// it on a busy hub.
++static void UFI_DelayMs (unsigned nMs)
++{
++	unsigned nEnd = CTimer::GetClockTicks () + nMs * 1000;
++	while ((int) (CTimer::GetClockTicks () - nEnd) < 0)
++	{
++		// busy wait
++	}
++}
++
  // USB Mass Storage Control/Bulk/Interrupt (CBI) Transport
  
  // Command Block Status
-@@ -317,51 +322,13 @@ boolean CUSBFloppyDiskDevice::Configure (void)
+@@ -317,51 +333,13 @@ boolean CUSBFloppyDiskDevice::Configure (void)
  		return FALSE;
  	}
  
@@ -86,7 +97,7 @@ index eb3158cd..a3e56ba3 100644
  
  	LOGDBG ("Capacity is %u KBytes", m_nBlockCount / (0x400 / BLOCK_SIZE));
  
-@@ -383,60 +350,17 @@ boolean CUSBFloppyDiskDevice::Configure (void)
+@@ -383,60 +361,17 @@ boolean CUSBFloppyDiskDevice::Configure (void)
  
  int CUSBFloppyDiskDevice::Read (void *pBuffer, size_t nCount)
  {
@@ -154,7 +165,7 @@ index eb3158cd..a3e56ba3 100644
  }
  
  u64 CUSBFloppyDiskDevice::Seek (u64 ullOffset)
-@@ -454,6 +378,30 @@ u64 CUSBFloppyDiskDevice::GetSize (void) const
+@@ -454,6 +389,30 @@ u64 CUSBFloppyDiskDevice::GetSize (void) const
  	return (u64) m_nBlockCount << BLOCK_SHIFT;
  }
  
@@ -185,22 +196,22 @@ index eb3158cd..a3e56ba3 100644
  int CUSBFloppyDiskDevice::WaitUnitReady (void)
  {
  	unsigned nTicks = CTimer::Get ()->GetTicks ();
-@@ -465,39 +413,36 @@ int CUSBFloppyDiskDevice::WaitUnitReady (void)
+@@ -465,39 +424,36 @@ int CUSBFloppyDiskDevice::WaitUnitReady (void)
  
  		if (Command (&SCSITestUnitReady, sizeof SCSITestUnitReady, 0, 0, FALSE) >= 0)
  		{
 -			return 0;
-+			return ReadCapacity ();
- 		}
- 
+-		}
+-
 -#if RASPPI >= 4
 -		if (!GetEndpoint0 ()->GetXHCIEndpoint ()->ResetFromHalted ())
 -		{
 -			LOGERR ("Endpoint reset failed");
 -
 -			return -1;
--		}
--
++			return ReadCapacity ();
+ 		}
+ 
 -		// TODO: Send CLEAR_TT_BUFFER for EP0 to the hub, this device is connected to.
 -#endif
 -
@@ -236,11 +247,11 @@ index eb3158cd..a3e56ba3 100644
  			break;
  		}
 +
-+		CTimer::Get ()->MsDelay (Sense.SenseKey == 0x06 ? 1500 : 500);
++		UFI_DelayMs (Sense.SenseKey == 0x06 ? 1500 : 500);
  	}
  
  	LOGERR ("Unit is not ready");
-@@ -590,7 +535,8 @@ int CUSBFloppyDiskDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
+@@ -590,7 +546,8 @@ int CUSBFloppyDiskDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
  
  	if (pHost->ControlMessage (GetEndpoint0 (),
  				   REQUEST_OUT | REQUEST_CLASS | REQUEST_TO_INTERFACE,
@@ -250,7 +261,7 @@ index eb3158cd..a3e56ba3 100644
  	{
  		return -1;
  	}
-@@ -614,7 +560,8 @@ int CUSBFloppyDiskDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
+@@ -614,7 +571,8 @@ int CUSBFloppyDiskDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
  		}
  
  		nResult = pHost->Transfer (bIn ? m_pEndpointIn : m_pEndpointOut,
@@ -260,7 +271,7 @@ index eb3158cd..a3e56ba3 100644
  		if (nResult < 0)
  		{
  			LOGERR ("Data transfer failed");
-@@ -640,7 +587,8 @@ int CUSBFloppyDiskDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
+@@ -640,7 +598,8 @@ int CUSBFloppyDiskDevice::Command (void *pCmdBlk, size_t nCmdBlkLen,
  		DMA_BUFFER (u8, Status, 2);
  
  		assert (m_pEndpointInterrupt != 0);

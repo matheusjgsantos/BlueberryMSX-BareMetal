@@ -14,9 +14,9 @@ are complete. `release/v1.0/` is unchanged.
 
 Build results:
 
-- Pi 3: 612,392 bytes, `_end=0x001b4c70`.
+- Pi 3: 612,584 bytes, `_end=0x001b4d30`.
 - Pi 4 xHCI: 660,200 bytes, `_end=0x001c07b8`.
-- CM4S DWC2: 642,592 bytes, `_end=0x001bc2f8`.
+- CM4S DWC2: 642,720 bytes, `_end=0x001bc378`.
 - All are below Circle's `0x208000` kernel limit. The only compiler warnings
   were the existing `ARM_ALLOW_MULTI_CORE` redefinitions.
 
